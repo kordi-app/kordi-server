@@ -3,8 +3,6 @@ package com.kordi_api.world;
 import com.kordi_api.character.entity.CharacterCatalog;
 import com.kordi_api.character.service.AppearanceChanged;
 import com.kordi_api.character.service.CharacterService;
-import com.kordi_api.course.dto.CourseResult;
-import com.kordi_api.course.service.CourseRecordService;
 import com.kordi_api.user.entity.User;
 import com.kordi_api.user.repository.UserRepository;
 import java.io.IOException;
@@ -129,19 +127,10 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
 
   private static final int MAX_INCOMING_LENGTH = 256;
 
-  /**
-   * 꿈의 바다에 이만큼은 있어야 고래를 만났다고 믿는다: 다섯 음을 찾아 꼭대기까지 오르려면 걸어서도 몇 분은 걸린다. 지역을 옮기면 소켓을 새로 열므로 접속 시각이 곧 도착
-   * 시각이다.
-   */
-  static final long WHALE_MIN_STAY_MS = WorldContract.RULES.whale().minStayMs();
-
-  /** 동굴 입구에서 제단까지 걸어가는 데 걸리는 시간보다 짧게: 들어오자마자 가져갔다는 알림은 믿지 않는다 */
-  static final long CAVE_MIN_STAY_MS = WorldContract.RULES.cave().minStayMs();
-
   private final WorldLobby lobby;
   private final CourseTimer courseTimer;
   private final WorldTicketService ticketService;
-  private final CourseRecordService courseRecordService;
+  private final WorldProgress progress;
   private final CharacterService characterService;
   private final ConnectionLimiter connectionLimiter;
   private final JsonMapper jsonMapper;
@@ -265,10 +254,6 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
     }
   }
 
-  /**
-   * 고래가 노래했다는 알림: 회원이 꿈의 바다에 충분히 머물렀고 지금 꼭대기에 서 있으면 달고래 펫을 준다. 처음 얻었을 때만 그 사람에게 알리고, 모습 변경은 {@link
-   * #onAppearanceChanged}가 채널에 퍼뜨린다. 비회원은 클라이언트가 브라우저에 기억한다.
-   */
   private static Map<String, Object> ballPayload(WorldBall ball, String by) {
     var payload = new HashMap<String, Object>();
     payload.put("t", "ball");
@@ -283,28 +268,24 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
     return payload;
   }
 
+  /**
+   * 고래가 노래했다는 알림: 회원이 꿈의 바다에 충분히 머물렀고 지금 꼭대기에 서 있으면 달고래 펫을 준다. 처음 얻었을 때만 그 사람에게 알리고, 모습 변경은 {@link
+   * #onAppearanceChanged}가 채널에 퍼뜨린다. 비회원은 클라이언트가 브라우저에 기억한다.
+   */
   private void adoptWhale(WebSocketSession session, String id) {
-    Long userId = (Long) session.getAttributes().get(USER_ID);
-    Long connectedAt = (Long) session.getAttributes().get(CONNECTED_AT);
-    if (session.getAttributes().containsKey(WHALE_DONE)
-        || userId == null
-        || connectedAt == null
-        || now() - connectedAt < WHALE_MIN_STAY_MS
-        || !lobby.atWhaleSummit(id)) {
+    var attributes = session.getAttributes();
+    if (attributes.containsKey(WHALE_DONE)) {
       return;
     }
-    boolean adopted;
-    try {
-      adopted = characterService.grantReward(userId, CharacterCatalog.MOON_WHALE);
-      session.getAttributes().put(WHALE_DONE, true);
-    } catch (RuntimeException e) {
-      log.warn("[World] pet grant failed: {}", e.getMessage());
+    var claim =
+        progress.claimWhale(
+            id, (Long) attributes.get(USER_ID), (Long) attributes.get(CONNECTED_AT), now());
+    if (claim == WorldProgress.WhaleClaim.UNAVAILABLE) {
       return;
     }
-    WorldOutbox live = sessions.get(id);
-    if (adopted && live != null) {
-      live.offer(
-          jsonMapper.writeValueAsString(Map.of("t", "pet", "item", CharacterCatalog.MOON_WHALE)));
+    attributes.put(WHALE_DONE, true);
+    if (claim == WorldProgress.WhaleClaim.GRANTED) {
+      offer(id, Map.of("t", "pet", "item", CharacterCatalog.MOON_WHALE));
     }
   }
 
@@ -314,7 +295,15 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
    * 브라우저에 기억한다.
    */
   private void takeNecklace(WebSocketSession session, String id) {
-    NecklaceClaim claim = claimNecklace(session, id);
+    var attributes = session.getAttributes();
+    var claim =
+        attributes.containsKey(CAVE_DONE)
+            ? new WorldProgress.NecklaceClaim(CaveClaim.OK, false)
+            : progress.claimNecklace(
+                id, (Long) attributes.get(USER_ID), (Long) attributes.get(CONNECTED_AT), now());
+    if (claim.result() == CaveClaim.OK) {
+      attributes.put(CAVE_DONE, true);
+    }
     WorldOutbox live = sessions.get(id);
     if (live == null) {
       return;
@@ -337,36 +326,6 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
                 result.reason(),
                 "retry",
                 result.retryable())));
-  }
-
-  /** 목걸이 요청의 결과와, 이번에 처음 얻었는지 */
-  private record NecklaceClaim(CaveClaim result, boolean fresh) {}
-
-  /** 줄 수 있으면 준다. DB에는 이 소켓에서 한 번만 간다 (그 뒤로는 "이미 처리함"). */
-  private NecklaceClaim claimNecklace(WebSocketSession session, String id) {
-    if (session.getAttributes().containsKey(CAVE_DONE)) {
-      return new NecklaceClaim(CaveClaim.OK, false);
-    }
-    Long userId = (Long) session.getAttributes().get(USER_ID);
-    if (userId == null) {
-      return new NecklaceClaim(CaveClaim.GUEST, false);
-    }
-    CaveClaim where = lobby.checkAltar(id);
-    if (where != CaveClaim.OK) {
-      return new NecklaceClaim(where, false);
-    }
-    Long connectedAt = (Long) session.getAttributes().get(CONNECTED_AT);
-    if (connectedAt == null || now() - connectedAt < CAVE_MIN_STAY_MS) {
-      return new NecklaceClaim(CaveClaim.TOO_SOON, false);
-    }
-    try {
-      boolean fresh = characterService.grantReward(userId, CharacterCatalog.GOLD_NECKLACE);
-      session.getAttributes().put(CAVE_DONE, true);
-      return new NecklaceClaim(CaveClaim.OK, fresh);
-    } catch (RuntimeException e) {
-      log.warn("[World] necklace grant failed: {}", e.getMessage());
-      return new NecklaceClaim(CaveClaim.ERROR, false);
-    }
   }
 
   /**
@@ -432,13 +391,11 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
         .ifPresent(
             finish -> {
               Long userId = (Long) rawSession.getAttributes().get(USER_ID);
-              CourseResult result;
-              try {
-                result = courseRecordService.finish(userId, finish.course(), finish.millis());
-              } catch (RuntimeException e) {
-                log.warn("[World] course record failed: {}", e.getMessage());
+              var recorded = progress.finishCourse(userId, finish);
+              if (recorded.isEmpty()) {
                 return;
               }
+              var result = recorded.get();
               WorldOutbox outbox = sessions.get(id);
               if (outbox == null) {
                 return;

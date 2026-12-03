@@ -57,7 +57,7 @@ class WorldSocketHandlerTest {
             lobby,
             new CourseTimer(),
             tickets,
-            mock(CourseRecordService.class),
+            new WorldProgress(lobby, characterService, mock(CourseRecordService.class)),
             characterService,
             limiter,
             json,
