@@ -197,6 +197,27 @@ class AccompanimentProgressIntegrationTest {
         .isInstanceOf(CoreException.class);
   }
 
+  @Test
+  void jazzPracticeKeepsKeysFormsAndChartLengthsSeparate() {
+    Long me = newUser();
+    for (String lesson : List.of("ja0", "jb0", "ja11")) {
+      service.record(
+          me, new AccompanimentProgressRequest(lesson, "play", List.of(ON_TIME, LATE, ON_TIME)));
+    }
+    service.record(
+        me, new AccompanimentProgressRequest("jshort11", "play", List.of(ON_TIME, LATE)));
+    assertThat(service.findAll(me)).hasSize(4);
+    for (String invalid : List.of("ja12", "ja00", "jshort11", "jinvalid")) {
+      assertThatThrownBy(
+              () ->
+                  service.record(
+                      me,
+                      new AccompanimentProgressRequest(
+                          invalid, "guided", List.of(ON_TIME, ON_TIME, ON_TIME))))
+          .isInstanceOf(CoreException.class);
+    }
+  }
+
   private Long newUser() {
     String tag = "piano-" + UUID.randomUUID();
     return users

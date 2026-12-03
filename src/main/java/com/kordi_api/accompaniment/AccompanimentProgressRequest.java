@@ -6,7 +6,7 @@ import jakarta.validation.constraints.Size;
 import java.util.List;
 
 public record AccompanimentProgressRequest(
-    @NotNull @Pattern(regexp = "pop|jazz|rnb|pop8|jazz2|popshape|poppulse|popchart") String lesson,
+    @NotNull @Size(min = 1, max = 8) String lesson,
     @NotNull @Pattern(regexp = "guided|play") String mode,
     @NotNull @Size(min = 2, max = 8) List<@NotNull BarResult> results) {
 

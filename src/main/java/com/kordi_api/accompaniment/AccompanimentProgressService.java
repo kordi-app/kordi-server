@@ -6,6 +6,7 @@ import com.kordi_api.global.exception.CoreExceptionCode;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +34,19 @@ class AccompanimentProgressService {
           "popchart",
           4);
 
+  private static final Pattern JAZZ_EXERCISE =
+      Pattern.compile("j(intro|a|b|long|short)(?:[0-9]|1[01])");
+
+  private static int barCount(String lesson) {
+    var exercise = JAZZ_EXERCISE.matcher(lesson);
+    if (!exercise.matches()) return BAR_COUNTS.getOrDefault(lesson, -1);
+    return switch (exercise.group(1)) {
+      case "intro", "long" -> 4;
+      case "short" -> 2;
+      default -> 3;
+    };
+  }
+
   private final AccompanimentProgressRepository repository;
   private final Clock clock;
 
@@ -46,7 +60,7 @@ class AccompanimentProgressService {
   @Transactional
   AccompanimentProgressResponse record(Long userId, AccompanimentProgressRequest request) {
     List<BarResult> results = request.results();
-    if (BAR_COUNTS.getOrDefault(request.lesson(), 0) != results.size()) {
+    if (barCount(request.lesson()) != results.size()) {
       throw new CoreException(CoreExceptionCode.INVALID_REQUEST);
     }
 
