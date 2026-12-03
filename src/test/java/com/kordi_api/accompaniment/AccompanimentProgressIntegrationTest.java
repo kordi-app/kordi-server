@@ -3,6 +3,12 @@ package com.kordi_api.accompaniment;
 import static com.kordi_api.accompaniment.AccompanimentProgressRequest.BarResult.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.kordi_api.global.exception.CoreException;
 import com.kordi_api.support.IntegrationTest;
@@ -64,6 +70,100 @@ class AccompanimentProgressIntegrationTest {
                         "pop", "play", List.of(ON_TIME, ON_TIME, ON_TIME))))
         .isInstanceOf(CoreException.class);
     assertThat(service.findAll(me)).isEmpty();
+  }
+
+  @Autowired PopReadingService reading;
+  @Autowired com.kordi_api.support.MutableClock clock;
+
+  @Test
+  void checksUseTheFirstTakeAndUnlockFollowupAtTheLearnersNextMidnight() {
+    var before = PopReadingController.Stage.before;
+    var practice = PopReadingController.Stage.practice;
+    var after = PopReadingController.Stage.after;
+    var followup = PopReadingController.Stage.followup;
+    var right = PopReadingController.Outcome.onTime;
+    var eight = java.util.Collections.nCopies(8, right);
+    Long me = newUser();
+    Long other = newUser();
+    UUID take = UUID.randomUUID();
+    var zone = "Asia/Seoul";
+    long oldTime = clock.millis();
+    try {
+      clock.set(java.time.Instant.parse("2026-12-03T14:59:00Z").toEpochMilli());
+      reading.update(me, new PopReadingController.PopReadingCommand(before, take, zone, null));
+      assertThatThrownBy(
+              () ->
+                  reading.update(
+                      me,
+                      new PopReadingController.PopReadingCommand(
+                          before, UUID.randomUUID(), zone, null)))
+          .isInstanceOf(CoreException.class);
+      assertThatThrownBy(
+              () ->
+                  reading.update(
+                      me, new PopReadingController.PopReadingCommand(after, take, zone, null)))
+          .isInstanceOf(CoreException.class);
+      reading.update(me, new PopReadingController.PopReadingCommand(before, take, zone, eight));
+      reading.update(me, new PopReadingController.PopReadingCommand(before, take, zone, eight));
+      assertThatThrownBy(
+              () ->
+                  reading.update(
+                      me,
+                      new PopReadingController.PopReadingCommand(before, take, zone, List.of())))
+          .isInstanceOf(CoreException.class);
+      reading.update(
+          me,
+          new PopReadingController.PopReadingCommand(practice, take, zone, List.of(right, right)));
+      reading.update(me, new PopReadingController.PopReadingCommand(after, take, zone, null));
+      reading.update(me, new PopReadingController.PopReadingCommand(after, take, zone, eight));
+      assertThatThrownBy(
+              () ->
+                  reading.update(
+                      me, new PopReadingController.PopReadingCommand(followup, take, zone, null)))
+          .isInstanceOf(CoreException.class);
+      clock.set(java.time.Instant.parse("2026-12-03T15:00:00Z").toEpochMilli());
+      assertThat(
+              reading.update(
+                  me, new PopReadingController.PopReadingCommand(followup, take, zone, null)))
+          .hasSize(4);
+      assertThat(reading.list(other)).isEmpty();
+    } finally {
+      clock.set(oldTime);
+    }
+  }
+
+  @Autowired org.springframework.web.context.WebApplicationContext context;
+
+  @Test
+  void readingEndpointReservesOnlyForTheSignedInUserAndRejectsAnInvalidScore() throws Exception {
+    var mvc =
+        org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(context)
+            .apply(springSecurity())
+            .build();
+    var auth =
+        org.springframework.security.authentication.UsernamePasswordAuthenticationToken
+            .authenticated(newUser(), null, List.of());
+    String endpoint = "/api/accompaniment/pop-reading";
+    String body =
+        """
+        {"stage":"before","attemptId":"%s","timeZone":"Asia/Seoul","results":null}
+        """
+            .formatted(UUID.randomUUID());
+    mvc.perform(get(endpoint)).andExpect(status().isUnauthorized());
+    mvc.perform(
+            put(endpoint).with(authentication(auth)).contentType("application/json").content(body))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data[0].stage").value("before"))
+        .andExpect(jsonPath("$.data[0].results").value(org.hamcrest.Matchers.nullValue()));
+    mvc.perform(get(endpoint).with(authentication(auth)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.length()").value(1));
+    mvc.perform(
+            put(endpoint)
+                .with(authentication(auth))
+                .contentType("application/json")
+                .content(body.replace("null", "[\"unknown\"]")))
+        .andExpect(status().isBadRequest());
   }
 
   private Long newUser() {
