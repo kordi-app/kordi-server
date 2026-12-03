@@ -32,6 +32,8 @@ class AccompanimentProgressService {
           "poppulse",
           4,
           "popchart",
+          4,
+          "popfg",
           4);
 
   private static final Pattern JAZZ_EXERCISE =
@@ -76,7 +78,7 @@ class AccompanimentProgressService {
         switch (request.lesson()) {
           case "popshape" -> request.mode().equals("guided") && matched == 2;
           case "poppulse" -> request.mode().equals("guided") && matched == 4 && onTime >= 3;
-          case "popchart" -> request.mode().equals("play") && matched == 4 && onTime >= 3;
+          case "popchart", "popfg" -> request.mode().equals("play") && matched == 4 && onTime >= 3;
           default -> true;
         };
     if (!completed) {

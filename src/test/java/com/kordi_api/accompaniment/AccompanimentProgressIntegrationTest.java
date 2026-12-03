@@ -175,7 +175,11 @@ class AccompanimentProgressIntegrationTest {
     service.record(me, shapes);
     service.record(me, new AccompanimentProgressRequest("poppulse", "guided", onBeat));
     service.record(me, new AccompanimentProgressRequest("popchart", "play", onBeat));
-    assertThat(service.findAll(me)).hasSize(3);
+    service.record(me, new AccompanimentProgressRequest("popfg", "play", onBeat));
+    assertThatThrownBy(
+            () -> service.record(me, new AccompanimentProgressRequest("popfg", "guided", onBeat)))
+        .isInstanceOf(CoreException.class);
+    assertThat(service.findAll(me)).hasSize(4);
     assertThat(service.findAll(newUser())).isEmpty();
     assertThatThrownBy(
             () ->
