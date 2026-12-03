@@ -10,6 +10,7 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -48,6 +49,8 @@ import tools.jackson.databind.json.JsonMapper;
  *         <li>{@code online}: 전체·지역별 접속자 수 ({@value #ONLINE_MS}ms마다)
  *         <li>{@code pet}: 펫을 새로 얻었다 ({@code item}). 그 사람에게만
  *         <li>{@code item}: 보상 액세서리를 새로 얻었다 ({@code item}, 동굴의 황금 목걸이). 그 사람에게만
+ *         <li>{@code musicbox}: 보상 판정 결과 ({@code ok}, {@code reason}, {@code retry}). 첫 지급이면 {@code
+ *             item}도 보낸다
  *         <li>{@code cave}: 목걸이를 가져가겠다는 알림에 대한 답 ({@code ok}, 안 되면 {@code reason}과 다시 물어볼 만한지
  *             {@code retry}, {@link CaveClaim}). 그 사람에게만
  *         <li>{@code bell}: 같은 채널 누군가 자정의 종을 쳤다 ({@code left}: 별 계단이 열려 있을 시간, ms). 친 사람에게는 보내지 않는다
@@ -64,6 +67,7 @@ import tools.jackson.databind.json.JsonMapper;
  *         <li>{@code {"t":"bell"}}: 밤에 종탑의 종을 쳤다 ({@link WorldLobby#ringBell})
  *         <li>{@code {"t":"ball",...}}: 음표 공을 찼다 / 내가 찬 공이 멈췄다 ({@link WorldLobby#moveBall})
  *         <li>{@code {"t":"whale"}}: 꿈의 바다 꼭대기에서 고래가 노래했다 → 회원이면 달고래 펫 ({@link #adoptWhale})
+ *         <li>{@code {"t":"musicbox"}}: 오르골의 가락을 완성해서 태엽 브로치를 요청한다 (프로토콜 3)
  *         <li>{@code {"t":"cave"}}: 별이 잠든 동굴의 제단에서 목걸이를 가져갔다 → 회원이면 황금 목걸이 ({@link #takeNecklace})
  *         <li>{@code {"t":"ping"}}: 살아 있음 알림. 위치는 바뀔 때만 오므로 가만히 서 있는 클라이언트는 이것을 {@value
  *             #IDLE_TIMEOUT_MS}ms보다 충분히 자주(30초마다) 보내야 한다
@@ -101,6 +105,8 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
 
   /** 이 소켓에서 제단 알림을 이미 처리했다 (목걸이를 줬든 이미 가졌든) */
   private static final String CAVE_DONE = "caveDone";
+
+  private static final String MUSICBOX_DONE = "musicBoxOwner";
 
   /** 정상 클라이언트는 접속하자마자 자기 위치를 보낸다. 이 안에 아무것도 안 보내면 자리만 차지하는 연결로 보고 닫는다. */
   static final long FIRST_MESSAGE_TIMEOUT_MS = 30_000;
@@ -230,6 +236,10 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
         adoptWhale(session, id);
         return;
       }
+      if ("musicbox".equals(type)) {
+        takeBrooch(session, id);
+        return;
+      }
       if ("cave".equals(type)) {
         takeNecklace(session, id);
         return;
@@ -287,6 +297,34 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
     if (claim == WorldProgress.WhaleClaim.GRANTED) {
       offer(id, Map.of("t", "pet", "item", CharacterCatalog.MOON_WHALE));
     }
+  }
+
+  /**
+   * Only a completed, server-observed tune can grant the brooch. A repeated claim confirms
+   * ownership.
+   */
+  private void takeBrooch(WebSocketSession session, String id) {
+    var attributes = session.getAttributes();
+    Long userId = (Long) attributes.get(USER_ID);
+    var result =
+        userId != null && userId.equals(attributes.get(MUSICBOX_DONE))
+            ? WorldProgress.BroochClaim.OWNED
+            : progress.claimBrooch(id, userId);
+    if (result.ok()) attributes.put(MUSICBOX_DONE, userId);
+    if (result == WorldProgress.BroochClaim.GRANTED) {
+      offer(id, Map.of("t", "item", "item", CharacterCatalog.MUSICBOX_BROOCH));
+    }
+    offer(
+        id,
+        Map.of(
+            "t",
+            "musicbox",
+            "ok",
+            result.ok(),
+            "reason",
+            result.name().toLowerCase(Locale.ROOT),
+            "retry",
+            result.retryable()));
   }
 
   /**

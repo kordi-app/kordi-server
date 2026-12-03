@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 
 import com.kordi_api.character.dto.AppearanceDto;
 import com.kordi_api.character.dto.CharacterResponse;
+import com.kordi_api.character.entity.CharacterCatalog;
 import com.kordi_api.character.service.CharacterService;
 import com.kordi_api.course.service.CourseRecordService;
 import com.kordi_api.global.store.InMemoryExpiringStoreFactory;
@@ -279,6 +281,109 @@ class WorldSocketHandlerTest {
     assertThat(WorldSocketHandler.protocolOf("2")).isEqualTo(2);
   }
 
+  @Test
+  void orderedMusicBoxWalkAndHopGrantOnceAndRepeatConfirmsOwnership() throws Exception {
+    FakeSession player = new FakeSession("1.1.1.1", "walker", 3);
+    player.region = "musicbox";
+    handler.afterConnectionEstablished(player);
+    String id = idOf(player);
+    var claim = new TextMessage("{\"t\":\"musicbox\"}");
+    handler.handleTextMessage(player, claim);
+    assertThat(player.last("musicbox").path("reason").asString()).isEqualTo("guest");
+    handler.handleTextMessage(
+        player,
+        new TextMessage(
+            json.writeValueAsString(Map.of("t", "auth", "ticket", tickets.issue(19L)))));
+    MusicBoxWalk walk = new MusicBoxWalk(lobby, id);
+    walk.enter();
+    // One note cannot be duplicated by waiting or sending more positions on the same tooth.
+    walk.tooth(0);
+    walk.tooth(0);
+    walk.tooth(1);
+    walk.tooth(0); // walk off and back for the repeated first note
+    walk.tooth(1);
+    walk.tooth(2);
+    walk.tooth(3);
+    walk.tooth(4);
+    walk.tooth(4);
+    walk.tooth(5); // neither standing still nor playing the wrong note advances it
+    handler.handleTextMessage(player, claim);
+    assertThat(player.last("musicbox").path("reason").asString()).isEqualTo("tune");
+    walk.tooth(4);
+    walk.tooth(5);
+    walk.hop(5);
+    walk.tooth(4);
+    given(characterService.grantReward(19L, CharacterCatalog.MUSICBOX_BROOCH)).willReturn(true);
+    handler.handleTextMessage(player, claim);
+    assertThat(player.last("musicbox").path("reason").asString()).isEqualTo("granted");
+    assertThat(player.last("item").path("item").asString())
+        .isEqualTo(CharacterCatalog.MUSICBOX_BROOCH);
+    handler.handleTextMessage(player, claim);
+    assertThat(player.last("musicbox").path("reason").asString()).isEqualTo("owned");
+    assertThat(player.types().stream().filter("item"::equals)).hasSize(1);
+    verify(characterService).grantReward(19L, CharacterCatalog.MUSICBOX_BROOCH);
+  }
+
+  @Test
+  void musicBoxNeedsANormalEntryAndAReachableWalk() {
+    String shortcut = lobby.join("musicbox", "shortcut").orElseThrow().player().id();
+    MusicBoxWalk walk = new MusicBoxWalk(lobby, shortcut);
+    walk.move(0, 0, 7.6);
+    walk.tooth(0);
+    assertThat(lobby.journeyClean(shortcut)).isFalse();
+    String midVisit = lobby.join("musicbox", "reconnect").orElseThrow().player().id();
+    new MusicBoxWalk(lobby, midVisit).tooth(0);
+    assertThat(lobby.journeyClean(midVisit)).isFalse();
+  }
+
+  @Test
+  void musicBoxFootprintMatchesGroundedOverlapAndExcludesAirAndBase() {
+    var box = WorldContract.RULES.musicBox();
+    assertThat(box.toothAt(new WorldPlayer("a", "a", -4.88, 0.5, -4, 0, null, null, null)))
+        .isEqualTo(0);
+    assertThat(box.toothAt(new WorldPlayer("a", "a", -4.73, 0.5, -4, 0, null, null, null)))
+        .isEqualTo(1);
+    assertThat(box.toothAt(new WorldPlayer("a", "a", -5.6, 0.28, -4, 0, null, null, null)))
+        .isNegative();
+    assertThat(box.toothAt(new WorldPlayer("a", "a", -5.6, 1.2, -4, 0, null, null, null)))
+        .isNegative();
+    assertThat(box.toothAt(new WorldPlayer("a", "a", -5.6, 0.5, -8, 0, null, null, null)))
+        .isNegative();
+  }
+
+  private static final class MusicBoxWalk {
+    final WorldLobby lobby;
+    final String id;
+    long time;
+
+    MusicBoxWalk(WorldLobby lobby, String id) {
+      this.lobby = lobby;
+      this.id = id;
+    }
+
+    void move(double x, double y, double z) {
+      time += 400;
+      assertThat(lobby.move(id, new WorldMove(x, y, z, 0.0, null, null), time)).isTrue();
+    }
+
+    void enter() {
+      move(0, 0, 7.6);
+      for (double x = -1.4; x >= -5.6; x -= 1.4) move(x, 0, 7.6);
+      for (double z = 6.4; z > -1; z -= 1.4) move(-5.6, 0, z);
+      move(-5.6, 0.28, -1.3);
+      move(-5.6, 0.45, -2.4);
+    }
+
+    void tooth(int i) {
+      move((i - 3.5) * 1.6, 0.5, -4);
+    }
+
+    void hop(int i) {
+      move((i - 3.5) * 1.6, 1.3, -4);
+      tooth(i);
+    }
+  }
+
   // --- helpers ---
 
   private FakeSession connect(String ip, String name) throws Exception {
@@ -321,6 +426,7 @@ class WorldSocketHandlerTest {
     volatile CloseStatus closedWith;
 
     final Integer version;
+    String region = "hall";
 
     FakeSession(String ip, String name, Integer version) {
       this.ip = ip;
@@ -383,7 +489,9 @@ class WorldSocketHandlerTest {
     @Override
     public URI getUri() {
       return URI.create(
-          "ws://localhost/ws/world?region=hall&name="
+          "ws://localhost/ws/world?region="
+              + region
+              + "&name="
               + name
               + (version == null ? "" : "&v=" + version));
     }

@@ -11,6 +11,15 @@ import org.junit.jupiter.api.Test;
 class CharacterServiceTest {
 
   @Test
+  void musicBoxBroochMustBeUnlockedBeforeItCanBeWorn() {
+    var brooch = new AppearanceDto("cream", null, "default", "musicbox-brooch", null);
+    assertThatThrownBy(() -> CharacterService.validate(brooch, List.of()))
+        .isInstanceOf(CoreException.class);
+    assertThatCode(() -> CharacterService.validate(brooch, List.of("musicbox-brooch")))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
   void 목록에_있는_아이템이면_통과한다() {
     assertThatCode(
             () ->

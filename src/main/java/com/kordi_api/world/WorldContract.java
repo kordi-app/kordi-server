@@ -27,6 +27,7 @@ public record WorldContract(
     WarpStones warpStones,
     Bell bell,
     Whale whale,
+    MusicBox musicBox,
     Cave cave) {
 
   /**
@@ -100,6 +101,40 @@ public record WorldContract(
       List<Spot> rests,
       double restReach,
       double respawnOffsetZ) {}
+
+  /** 발끝이 걸치는 범위와 낮은 건반부터의 위치는 클라이언트의 콤 지형과 같다. */
+  public record MusicBox(
+      Spot arrival,
+      int toothCount,
+      double pitch,
+      double width,
+      double tipZ,
+      double longest,
+      double shortenBy,
+      double top,
+      double footRadius,
+      List<Integer> melody) {
+    int toothAt(WorldPlayer p) {
+      // Position reports are rounded to centimetres. The tooth, base and velvet are distinct
+      // heights.
+      if (p.y() < top - 0.12 || p.y() > top + 0.015) return -1;
+      int closest = -1;
+      double distance = Double.POSITIVE_INFINITY;
+      for (int i = 0; i < toothCount; i++) {
+        double centre = (i - (toothCount - 1) / 2.0) * pitch;
+        double rootZ = tipZ + longest - i * shortenBy;
+        double dx = Math.abs(p.x() - centre);
+        if (dx < distance
+            && dx < width / 2 + footRadius
+            && p.z() > tipZ - footRadius
+            && p.z() < rootZ + footRadius) {
+          closest = i;
+          distance = dx;
+        }
+      }
+      return closest;
+    }
+  }
 
   public record Altar(double x, double z, double reach, double minY) {}
 

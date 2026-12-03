@@ -27,10 +27,13 @@ public final class CharacterCatalog {
   /** 우주의 왕관(밤 코스 보상)을 쓰고 들어가야 보이는, 별이 잠든 동굴 제단의 황금 목걸이 */
   public static final String GOLD_NECKLACE = "gold-necklace";
 
-  public static final Set<String> ACCESSORIES = Set.of("scarf", "bowtie", "glasses", GOLD_NECKLACE);
+  public static final String MUSICBOX_BROOCH = "musicbox-brooch";
+
+  public static final Set<String> ACCESSORIES =
+      Set.of("scarf", "bowtie", "glasses", GOLD_NECKLACE, MUSICBOX_BROOCH);
 
   /** 얻어야 쓸 수 있는 액세서리 */
-  public static final Set<String> REWARD_ACCESSORIES = Set.of(GOLD_NECKLACE);
+  public static final Set<String> REWARD_ACCESSORIES = Set.of(GOLD_NECKLACE, MUSICBOX_BROOCH);
 
   /** 별이 잠든 동굴을 밝히는 모자: 밤 코스의 보상인 우주의 왕관 */
   public static final String COSMIC_CROWN = "star-crown";

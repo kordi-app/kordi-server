@@ -159,6 +159,8 @@ public class WorldLobby {
     final MovementBudget budget;
     boolean clean = true;
     boolean passedCheckpoint;
+    int previousTooth = -1;
+    int melodyProgress;
 
     /** 동굴: 켠 별의 쉼터 (그 앞으로만 되살아날 수 있다) */
     final boolean[] restsLit = new boolean[WorldContract.RULES.cave().rests().size()];
@@ -169,7 +171,9 @@ public class WorldLobby {
   }
 
   /** 여정을 보는 지역 */
-  static final Set<String> JOURNEY_REGIONS = Set.of(WHALE_REGION, CAVE_REGION);
+  static final String MUSICBOX_REGION = "musicbox";
+
+  static final Set<String> JOURNEY_REGIONS = Set.of(WHALE_REGION, CAVE_REGION, MUSICBOX_REGION);
 
   private final Map<ChannelKey, Channel> channels = new ConcurrentHashMap<>();
   private final Map<String, Journey> journeys = new ConcurrentHashMap<>();
@@ -244,13 +248,17 @@ public class WorldLobby {
     Journey journey = journeys.get(id);
     if (journey == null) {
       // 여정은 도착 지점에서 시작한다: 들어오자마자 엉뚱한 곳에 있다고 하면 처음부터 믿지 않는다
-      journey =
-          new Journey(
-              new MovementBudget(at.x(), at.y(), at.z(), nowMillis, MovementBudget.JOURNEY_BURST));
+      boolean musicBox = MUSICBOX_REGION.equals(region);
+      // The music box is much smaller than the sea or cave; use the course's ordinary movement
+      // budget.
+      double burst = musicBox ? MovementBudget.COURSE_BURST : MovementBudget.JOURNEY_BURST;
+      journey = new Journey(new MovementBudget(at.x(), at.y(), at.z(), nowMillis, burst));
       WorldContract.Spot arrival =
-          CAVE_REGION.equals(region)
-              ? WorldContract.RULES.cave().arrival()
-              : WorldContract.RULES.whale().arrival();
+          switch (region) {
+            case MUSICBOX_REGION -> WorldContract.RULES.musicBox().arrival();
+            case CAVE_REGION -> WorldContract.RULES.cave().arrival();
+            default -> WorldContract.RULES.whale().arrival();
+          };
       journey.clean =
           Math.hypot(at.x() - arrival.x(), at.z() - arrival.z())
               <= WorldContract.RULES.movement().arrivalReach();
@@ -261,6 +269,16 @@ public class WorldLobby {
       journey.budget.moveTo(at.x(), at.y(), at.z(), nowMillis);
     } else if (!journey.budget.step(at.x(), at.y(), at.z(), nowMillis)) {
       journey.clean = false;
+    }
+    if (MUSICBOX_REGION.equals(region) && journey.clean) {
+      WorldContract.MusicBox box = WorldContract.RULES.musicBox();
+      int tooth = box.toothAt(at);
+      if (tooth != journey.previousTooth
+          && journey.melodyProgress < box.melody().size()
+          && tooth == box.melody().get(journey.melodyProgress)) {
+        journey.melodyProgress++;
+      }
+      journey.previousTooth = tooth;
     }
     if (!cave) {
       return;
@@ -296,6 +314,13 @@ public class WorldLobby {
   }
 
   /** 들어온 뒤로 사람이 낼 수 있는 움직임으로만 왔나 (보상 지역 밖이거나 아직 움직이지 않았으면 false) */
+  boolean finishedMusicBox(String id) {
+    Journey journey = journeys.get(id);
+    return journey != null
+        && journey.clean
+        && journey.melodyProgress == WorldContract.RULES.musicBox().melody().size();
+  }
+
   boolean journeyClean(String id) {
     Journey journey = journeys.get(id);
     return journey != null && journey.clean;

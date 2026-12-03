@@ -47,6 +47,43 @@ class WorldProgress {
     }
   }
 
+  enum BroochClaim {
+    GRANTED,
+    OWNED,
+    TUNE,
+    MOVEMENT,
+    REGION,
+    GUEST,
+    ERROR;
+
+    boolean ok() {
+      return this == GRANTED || this == OWNED;
+    }
+
+    boolean retryable() {
+      return this == TUNE || this == ERROR || this == GUEST;
+    }
+  }
+
+  BroochClaim claimBrooch(String playerId, Long userId) {
+    if (userId == null) return BroochClaim.GUEST;
+    if (lobby
+        .channelOf(playerId)
+        .map(WorldLobby.ChannelKey::region)
+        .filter(WorldLobby.MUSICBOX_REGION::equals)
+        .isEmpty()) return BroochClaim.REGION;
+    if (!lobby.journeyClean(playerId)) return BroochClaim.MOVEMENT;
+    if (!lobby.finishedMusicBox(playerId)) return BroochClaim.TUNE;
+    try {
+      return characters.grantReward(userId, CharacterCatalog.MUSICBOX_BROOCH)
+          ? BroochClaim.GRANTED
+          : BroochClaim.OWNED;
+    } catch (RuntimeException e) {
+      log.warn("[World] music box brooch grant failed: {}", e.getMessage());
+      return BroochClaim.ERROR;
+    }
+  }
+
   NecklaceClaim claimNecklace(String playerId, Long userId, Long connectedAt, long now) {
     if (userId == null) {
       return new NecklaceClaim(CaveClaim.GUEST, false);

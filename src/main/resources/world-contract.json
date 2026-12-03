@@ -1,6 +1,6 @@
 {
   "$comment": "Rules the piano world's server enforces and its client is built to. This exact file lives in both repos: server src/main/resources/world-contract.json and client src/widgets/piano-world/engine/world-contract.json. The client's CI fails when they differ; change both together.",
-  "protocol": 2,
+  "protocol": 3,
   "regions": ["hall", "neon", "cathedral", "lounge", "clouds", "night", "ruins", "whale", "cave", "musicbox"],
   "emotes": ["wave", "clap", "dance", "sit"],
   "bounds": { "maxAbsX": 110, "maxAbsZ": 85, "maxY": 40 },
@@ -22,6 +22,11 @@
   "warpStones": { "stones": ["plaza", "drums", "tower", "pipes", "falls"], "alwaysAwake": ["plaza"] },
   "bell": { "x": 0, "z": -46, "reach": 4, "minY": 14 },
   "whale": { "arrival": { "x": 0, "z": 14 }, "x": 2, "z": -38, "reach": 5, "minY": 6.5, "minStayMs": 60000 },
+  "musicBox": {
+    "arrival": { "x": 0, "z": 7.6 },
+    "toothCount": 8, "pitch": 1.6, "width": 1.45, "tipZ": -6.9, "longest": 5, "shortenBy": 0.22, "top": 0.5, "footRadius": 0.252,
+    "melody": [0, 0, 4, 4, 5, 5, 4]
+  },
   "cave": {
     "arrival": { "x": 0, "z": 4 },
     "altar": { "x": 0, "z": -52, "reach": 3, "minY": 0.85 },
