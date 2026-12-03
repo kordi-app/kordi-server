@@ -166,6 +166,37 @@ class AccompanimentProgressIntegrationTest {
         .andExpect(status().isBadRequest());
   }
 
+  @Test
+  void roadmapKeepsSuccessfulTakesAcrossSessionsAndScopesThemToTheAccount() {
+    Long me = newUser();
+    var shapes = new AccompanimentProgressRequest("popshape", "guided", List.of(MATCHED, MATCHED));
+    var onBeat = List.of(ON_TIME, ON_TIME, LATE, ON_TIME);
+    service.record(me, shapes);
+    service.record(me, shapes);
+    service.record(me, new AccompanimentProgressRequest("poppulse", "guided", onBeat));
+    service.record(me, new AccompanimentProgressRequest("popchart", "play", onBeat));
+    assertThat(service.findAll(me)).hasSize(3);
+    assertThat(service.findAll(newUser())).isEmpty();
+    assertThatThrownBy(
+            () ->
+                service.record(
+                    me,
+                    new AccompanimentProgressRequest(
+                        "popchart", "play", List.of(ON_TIME, ON_TIME, ON_TIME, MISSED))))
+        .isInstanceOf(CoreException.class);
+    assertThatThrownBy(
+            () ->
+                service.record(
+                    me,
+                    new AccompanimentProgressRequest(
+                        "popchart", "play", List.of(LATE, LATE, ON_TIME, ON_TIME))))
+        .isInstanceOf(CoreException.class);
+    assertThatThrownBy(
+            () ->
+                service.record(me, new AccompanimentProgressRequest("popchart", "guided", onBeat)))
+        .isInstanceOf(CoreException.class);
+  }
+
   private Long newUser() {
     String tag = "piano-" + UUID.randomUUID();
     return users
