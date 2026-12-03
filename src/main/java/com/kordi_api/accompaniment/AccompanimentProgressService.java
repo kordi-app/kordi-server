@@ -14,7 +14,8 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 class AccompanimentProgressService {
 
-  private static final Map<String, Integer> BAR_COUNTS = Map.of("pop", 4, "jazz", 3, "rnb", 4);
+  private static final Map<String, Integer> BAR_COUNTS =
+      Map.of("pop", 4, "jazz", 3, "rnb", 4, "pop8", 8, "jazz2", 4);
 
   private final AccompanimentProgressRepository repository;
   private final Clock clock;

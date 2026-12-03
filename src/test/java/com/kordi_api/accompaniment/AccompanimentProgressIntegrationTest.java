@@ -40,6 +40,20 @@ class AccompanimentProgressIntegrationTest {
   }
 
   @Test
+  void keepsTheLongerChartsSeparateFromTheOriginalLessons() {
+    Long me = newUser();
+    service.record(
+        me,
+        new AccompanimentProgressRequest(
+            "pop8", "play", java.util.Collections.nCopies(8, ON_TIME)));
+    service.record(
+        me,
+        new AccompanimentProgressRequest("jazz2", "guided", List.of(ON_TIME, LATE, MISSED, LATE)));
+
+    assertThat(service.findAll(me)).extracting("lesson").containsExactlyInAnyOrder("pop8", "jazz2");
+  }
+
+  @Test
   void rejectsAnAttemptWithTheWrongNumberOfBars() {
     Long me = newUser();
     assertThatThrownBy(

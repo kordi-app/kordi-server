@@ -6,9 +6,9 @@ import jakarta.validation.constraints.Size;
 import java.util.List;
 
 public record AccompanimentProgressRequest(
-    @NotNull @Pattern(regexp = "pop|jazz|rnb") String lesson,
+    @NotNull @Pattern(regexp = "pop|jazz|rnb|pop8|jazz2") String lesson,
     @NotNull @Pattern(regexp = "guided|play") String mode,
-    @NotNull @Size(min = 3, max = 4) List<@NotNull BarResult> results) {
+    @NotNull @Size(min = 3, max = 8) List<@NotNull BarResult> results) {
 
   public enum BarResult {
     ON_TIME,
