@@ -295,7 +295,8 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
             .ifPresent(
                 userId -> {
                   session.getAttributes().put(USER_ID, userId);
-                  lobby.associateHarborMember(id, userId);
+                  lobby.associateHarborMember(
+                      id, userId, node.path("courierSession").asString(null), now());
                   identify(id, userId);
                 });
         return;
@@ -594,6 +595,7 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
   @Scheduled(fixedRate = IDLE_SWEEP_MS)
   void closeIdleSessions() {
     long now = now();
+    lobby.expireCourierSessions(now);
     sessions
         .values()
         .forEach(

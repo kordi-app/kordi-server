@@ -181,6 +181,8 @@ public class WorldLobby {
   private final Map<String, Long> lastBallAt = new ConcurrentHashMap<>();
   private final Map<ChannelKey, Sky> skies = new ConcurrentHashMap<>();
   private final Map<String, ChannelKey> channelOf = new ConcurrentHashMap<>();
+  private final HarborLocations.CourierSessions courierSessions =
+      new HarborLocations.CourierSessions();
   private final Map<String, HarborLocations.Presence> harborMembers = new ConcurrentHashMap<>();
   private final Map<String, Long> lastMoveAt = new ConcurrentHashMap<>();
   private final AtomicLong sequence = new AtomicLong();
@@ -206,12 +208,22 @@ public class WorldLobby {
   }
 
   void associateHarborMember(String playerId, long userId) {
+    associateHarborMember(playerId, userId, null, System.currentTimeMillis());
+  }
+
+  void expireCourierSessions(long now) {
+    courierSessions.expire(now);
+  }
+
+  void associateHarborMember(String playerId, long userId, String courierSession, long now) {
     channelOf.computeIfPresent(
         playerId,
         (id, seat) -> {
           HarborLocations.Presence member = harborMembers.get(id);
           if (member == null || member.userId != userId) {
-            member = new HarborLocations.Presence(userId, seat.region());
+            if (member != null) member.disconnect(now);
+            var route = courierSessions.connect(userId, courierSession, id, seat.region(), now);
+            member = new HarborLocations.Presence(userId, seat.region(), id, route);
             Long at = lastMoveAt.get(id);
             Channel channel = channels.get(seat);
             WorldPlayer player = channel == null ? null : channel.players.get(id);
@@ -429,7 +441,7 @@ public class WorldLobby {
     if (player == null || !CAVE_REGION.equals(channelNo.region())) {
       return CaveClaim.NOT_IN_CAVE;
     }
-    if (player.look() == null || !CharacterCatalog.COSMIC_CROWN.equals(player.look().hat())) {
+    if (!CharacterCatalog.COSMIC_CROWN.equals(player.equippedHeadwear())) {
       return CaveClaim.NO_CROWN;
     }
     Journey journey = journeys.get(id);
@@ -534,10 +546,15 @@ public class WorldLobby {
   }
 
   /** 퇴장. 떠난 사람이 있던 채널 번호를 돌려준다. */
-  public synchronized Optional<ChannelKey> leave(String id) {
+  public Optional<ChannelKey> leave(String id) {
+    return leave(id, System.currentTimeMillis());
+  }
+
+  synchronized Optional<ChannelKey> leave(String id, long now) {
     ChannelKey channelNo = channelOf.remove(id);
     lastMoveAt.remove(id);
-    harborMembers.remove(id);
+    HarborLocations.Presence member = harborMembers.remove(id);
+    if (member != null) member.disconnect(now);
     journeys.remove(id);
     for (int i = 0; i < MAX_BALLS; i++) {
       lastBallAt.remove(ballRateKey(id, i));

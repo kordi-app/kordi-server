@@ -2,6 +2,7 @@ package com.kordi_api.world;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class WorldLobbyTest {
@@ -402,6 +403,11 @@ class WorldLobbyTest {
 
     assertThat(lobby.checkAltar(walker)).isEqualTo(CaveClaim.OK);
     assertThat(lobby.checkAltar(bare)).isEqualTo(CaveClaim.NO_CROWN);
+
+    lobby.tailor(walker, Map.of("headwear", "buoy-cap"));
+    assertThat(lobby.checkAltar(walker)).isEqualTo(CaveClaim.NO_CROWN);
+    lobby.tailor(walker, Map.of("garment", "tide-sailor"));
+    assertThat(lobby.checkAltar(walker)).isEqualTo(CaveClaim.OK);
   }
 
   @Test

@@ -1,7 +1,16 @@
 package com.kordi_api.world;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import com.kordi_api.harbor.HarborAccount;
+import com.kordi_api.harbor.HarborAccounts;
+import com.kordi_api.harbor.HarborLedger;
+import com.kordi_api.harbor.HarborService;
+import java.time.Clock;
+import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 
 class HarborLocationsTest {
@@ -103,5 +112,107 @@ class HarborLocationsTest {
     lobby.associateHarborMember(other, 7);
     stand(other, 23, 0, 8, 0);
     assertThat(harbor.permits(7L, "dispatchBonus", null)).isFalse();
+  }
+
+  private String connect(String region, long account, String instance) {
+    String id = seat(region);
+    lobby.associateHarborMember(id, account, instance, clock);
+    return id;
+  }
+
+  private void walk(String id, double x, double z, double targetX, double targetZ) {
+    int count = Math.max(1, (int) Math.ceil(Math.hypot(targetX - x, targetZ - z) / .5));
+    for (int n = 1; n <= count; n++)
+      stand(id, x + (targetX - x) * n / count, 0, z + (targetZ - z) * n / count, 0);
+  }
+
+  private String twoStops(long account, String instance) {
+    String id = connect("neon", account, instance);
+    stand(id, -12, 0, 7, 0);
+    walk(id, -12, 7, -22, -.35);
+    walk(id, -22, -.35, 16, -10);
+    return id;
+  }
+
+  @Test
+  void reconnectAfterSecondHandoffPaysTheOneTimeBonusThroughTheMemberService() {
+    String instance = UUID.randomUUID().toString();
+    String first = twoStops(7, instance);
+    lobby.leave(first, clock);
+    clock += 1400;
+    String next = seat("neon");
+    // The first position can arrive before asynchronous ticket redemption.
+    stand(next, 16, 0, -10, 0);
+    lobby.associateHarborMember(next, 7, instance, clock);
+    walk(next, 16, -10, 23, 8);
+
+    HarborAccounts accounts = mock(HarborAccounts.class);
+    HarborAccount account = new HarborAccount() {};
+    account.setLedger("{}");
+    when(accounts.forUpdate(7L)).thenReturn(Optional.of(account));
+    HarborService service = new HarborService(accounts, Clock.systemUTC(), e -> {}, harbor);
+    var claim = new HarborLedger.Action("dispatchBonus", null, null, null, null);
+    assertThat(service.change(7L, claim).receipt().type()).isEqualTo("dispatchPaid");
+    var duplicate = service.change(7L, claim);
+    assertThat(duplicate.receipt().type()).isEqualTo("dispatchClaimed");
+    assertThat(duplicate.ledger().coins).isEqualTo(6);
+  }
+
+  @Test
+  void aConfirmedRegionTripResumesAtNeonsActualPortalArrival() {
+    String instance = UUID.randomUUID().toString();
+    String first = twoStops(7, instance);
+    lobby.leave(first, clock);
+    String elsewhere = connect("hall", 7, instance);
+    stand(elsewhere, -22, 0, 8, 0);
+    lobby.leave(elsewhere, clock);
+    clock += 1000;
+    String next = connect("neon", 7, instance);
+    stand(next, 4.9, 0, 7.4, 0);
+    walk(next, 4.9, 7.4, 23, 8);
+    assertThat(harbor.permits(7L, "dispatchBonus", null)).isTrue();
+  }
+
+  @Test
+  void parallelTabsAndOtherAccountsCannotStitchTheirRoutesOrClaimFromTheirSeats() {
+    String firstTab = UUID.randomUUID().toString(), secondTab = UUID.randomUUID().toString();
+    String first = twoStops(7, firstTab);
+    // Another tab on the same account, and another account reusing its token.
+    for (String id : new String[] {connect("neon", 7, secondTab), connect("neon", 8, firstTab)}) {
+      stand(id, 16, 0, -10, 0);
+      walk(id, 16, -10, 23, 8);
+    }
+    assertThat(harbor.permits(7L, "dispatchBonus", null)).isFalse();
+    assertThat(harbor.permits(8L, "dispatchBonus", null)).isFalse();
+    // The replacement can authenticate before TCP closes the old connection.
+    String next = connect("neon", 7, firstTab);
+    stand(next, 16, 0, -10, 0);
+    walk(first, 16, -10, 23, 8);
+    assertThat(harbor.permits(7L, "dispatchBonus", null)).isFalse();
+    lobby.leave(first, clock);
+    walk(next, 16, -10, 23, 8);
+    assertThat(harbor.permits(7L, "dispatchBonus", null)).isTrue();
+  }
+
+  @Test
+  void anExpiredOrTeleportedReconnectCanStartAnotherRealRouteAtDispatch() {
+    for (boolean expires : new boolean[] {false, true}) {
+      String instance = UUID.randomUUID().toString();
+      String first = twoStops(7, instance);
+      lobby.leave(first, clock);
+      clock += expires ? HarborLocations.COURIER_RESUME_MS + 1 : 100;
+      lobby.expireCourierSessions(clock);
+      String replacement = connect("neon", 7, instance);
+      if (expires) stand(replacement, 16, 0, -10, 0);
+      else stand(replacement, 23, 0, 8, 0);
+      walk(replacement, expires ? 16 : 23, expires ? -10 : 8, 23, 8);
+      assertThat(harbor.permits(7L, "dispatchBonus", null)).isFalse();
+      stand(replacement, -12, 0, 7, 0);
+      walk(replacement, -12, 7, -22, -.35);
+      walk(replacement, -22, -.35, 16, -10);
+      walk(replacement, 16, -10, 23, 8);
+      assertThat(harbor.permits(7L, "dispatchBonus", null)).isTrue();
+      lobby.leave(replacement, clock);
+    }
   }
 }

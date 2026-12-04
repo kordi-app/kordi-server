@@ -35,7 +35,7 @@ public class HarborLedger {
     }
   }
 
-  public record Change(HarborLedger ledger, Receipt receipt, long serverTime) {}
+  public record Change(HarborLedger ledger, Receipt receipt, long serverTime, long receivedAt) {}
 
   Receipt apply(Action a, long now, RandomGenerator random) {
     return switch (a.type()) {

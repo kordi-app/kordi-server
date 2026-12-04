@@ -49,6 +49,10 @@ public record WorldPlayer(
     return new WorldPlayer(id, name, x, y, z, h, m, e, look, tailoring);
   }
 
+  String equippedHeadwear() {
+    return tailoring.getOrDefault("headwear", look == null ? null : look.hat());
+  }
+
   public WorldPlayer tailored(Map<String, String> next) {
     return new WorldPlayer(id, name, x, y, z, h, m, e, look, next);
   }

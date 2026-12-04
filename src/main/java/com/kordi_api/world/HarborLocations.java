@@ -1,6 +1,9 @@
 package com.kordi_api.world;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 /**
@@ -62,48 +65,165 @@ public final class HarborLocations {
         && (deck(p.x(), p.z()) || !deck((p.x() + targetX) / 2, (p.z() + targetZ) / 2));
   }
 
+  static final long COURIER_RESUME_MS = 5 * 60_000L;
+
   /**
-   * One instance belongs to one authenticated socket. Concurrent REST checks see each move
-   * atomically.
+   * The random ID lives alongside the client delivery UI for one mount; it is never proof of
+   * account identity.
    */
+  static final class CourierSessions {
+    private record Key(long user, UUID instance) {}
+
+    private final Map<Key, Courier> routes = new HashMap<>();
+
+    synchronized Courier connect(long user, String token, String seat, String region, long now) {
+      UUID instance = parseInstance(token);
+      boolean neon = region.equals("neon");
+      Courier route;
+      if (instance == null) {
+        if (!neon) return null;
+        route = new Courier(); // Clients without the optional field keep their socket-local route.
+      } else {
+        Key key = new Key(user, instance);
+        route = routes.get(key);
+        if (route != null && route.expired(now)) {
+          routes.remove(key);
+          route = null;
+        }
+        if (route == null) {
+          if (!neon) return null;
+          route = new Courier();
+          routes.put(key, route);
+        }
+      }
+      route.connect(seat, neon, now);
+      return route;
+    }
+
+    private static UUID parseInstance(String raw) {
+      if (raw == null || raw.length() != 36) return null;
+      try {
+        return UUID.fromString(raw);
+      } catch (IllegalArgumentException invalid) {
+        return null;
+      }
+    }
+
+    synchronized void expire(long now) {
+      routes.values().removeIf(route -> route.expired(now));
+    }
+  }
+
+  /**
+   * Only the newest socket of this authenticated world instance can advance or present this route.
+   */
+  static final class Courier {
+    private long newestSeat;
+    private String owner;
+    private int leg;
+    private MovementBudget movement;
+    private WorldPlayer previous;
+    private long previousAt;
+    private long expires;
+    private boolean resuming;
+    private boolean changedRegion;
+
+    synchronized void connect(String seat, boolean neon, long now) {
+      long generation = Long.parseLong(seat, 36);
+      if (generation < newestSeat) return;
+      newestSeat = generation;
+      if (!neon) {
+        if (owner != null) expires = now + COURIER_RESUME_MS;
+        owner = null;
+        changedRegion = true;
+        return;
+      }
+      owner = seat;
+      resuming = movement != null;
+    }
+
+    synchronized void disconnect(String seat, long now) {
+      if (seat.equals(owner)) {
+        owner = null;
+        expires = now + COURIER_RESUME_MS;
+      }
+    }
+
+    synchronized boolean expired(long now) {
+      return owner == null && now >= expires;
+    }
+
+    synchronized boolean finished(String seat) {
+      return seat.equals(owner) && !resuming && leg == 3;
+    }
+
+    synchronized void observe(String seat, WorldPlayer p, long now) {
+      if (!seat.equals(owner)) return;
+      if (resuming) {
+        // A region hop really returns at the Neon entrance. A network reconnect keeps the avatar
+        // where it stood; allow walking during the gap, but never credit a jump across the
+        // district.
+        boolean atEntrance = changedRegion && near(p, 4.9, 7.4, 2.15);
+        double reach = Math.min(8, 0.65 + Math.max(0, now - previousAt) * 0.006);
+        if (atEntrance)
+          movement = new MovementBudget(p.x(), p.y(), p.z(), now, MovementBudget.JOURNEY_BURST);
+        else if (Math.hypot(p.x() - previous.x(), p.z() - previous.z()) > reach) clear();
+      }
+      resuming = false;
+      changedRegion = false;
+      previous = p;
+      previousAt = now;
+      if (movement != null && !movement.step(p.x(), p.y(), p.z(), now)) clear();
+      if (movement == null) {
+        if (near(p, -12, 7, 1.9))
+          movement = new MovementBudget(p.x(), p.y(), p.z(), now, MovementBudget.JOURNEY_BURST);
+        return;
+      }
+      switch (leg) {
+        case 0 -> {
+          if (near(p, -22, -0.35, 1.9)) leg++;
+        }
+        case 1 -> {
+          if (near(p, 16, -10, 1.9)) leg++;
+        }
+        case 2 -> {
+          if (near(p, 23, 8, 1.8)) leg++;
+        }
+        default -> {}
+      }
+    }
+
+    private void clear() {
+      leg = 0;
+      movement = null;
+    }
+  }
+
+  private static boolean near(WorldPlayer p, double x, double z, double reach) {
+    return p.y() >= -0.3 && p.y() <= 2.5 && Math.hypot(p.x() - x, p.z() - z) <= reach + 0.55;
+  }
+
   static final class Presence {
     final long userId;
     private WorldPlayer player;
     private final String region;
-    private int courierLeg;
-    private MovementBudget courierMovement;
+    private final String seat;
+    private final Courier courier;
 
-    Presence(long userId, String region) {
+    Presence(long userId, String region, String seat, Courier courier) {
       this.userId = userId;
       this.region = region;
+      this.seat = seat;
+      this.courier = courier;
+    }
+
+    void disconnect(long now) {
+      if (courier != null) courier.disconnect(seat, now);
     }
 
     synchronized void observe(WorldPlayer p, long now) {
       player = p;
-      if (!region.equals("neon")) return;
-      if (courierMovement != null && !courierMovement.step(p.x(), p.y(), p.z(), now)) {
-        courierMovement = null;
-        courierLeg = 0;
-      }
-      if (courierMovement == null) {
-        if (near(p, -12, 7, 1.9)) {
-          courierMovement =
-              new MovementBudget(p.x(), p.y(), p.z(), now, MovementBudget.JOURNEY_BURST);
-        }
-        return;
-      }
-      switch (courierLeg) {
-        case 0 -> {
-          if (near(p, -22, -0.35, 1.9)) courierLeg++;
-        }
-        case 1 -> {
-          if (near(p, 16, -10, 1.9)) courierLeg++;
-        }
-        case 2 -> {
-          if (near(p, 23, 8, 1.8)) courierLeg++;
-        }
-        default -> {}
-      }
+      if (courier != null) courier.observe(seat, p, now);
     }
 
     synchronized boolean permits(String type, String site) {
@@ -114,13 +234,12 @@ public final class HarborLocations {
         case "sell" -> region.equals("neon") && near(player, 21, 13.4, 1.8);
         case "upgrade" -> region.equals("neon") && near(player, 27.5, 8.6, 1.8);
         case "dispatchBonus" ->
-            region.equals("neon") && courierLeg == 3 && near(player, 23, 8, 1.8);
+            region.equals("neon")
+                && courier != null
+                && courier.finished(seat)
+                && near(player, 23, 8, 1.8);
         default -> false;
       };
-    }
-
-    private static boolean near(WorldPlayer p, double x, double z, double reach) {
-      return p.y() >= -0.3 && p.y() <= 2.5 && Math.hypot(p.x() - x, p.z() - z) <= reach + 0.55;
     }
   }
 }

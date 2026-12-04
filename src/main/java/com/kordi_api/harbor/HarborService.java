@@ -32,7 +32,8 @@ public class HarborService {
 
   @Transactional(readOnly = true)
   public HarborLedger.Change get(Long userId) {
-    return new HarborLedger.Change(read(userId), null, clock.millis());
+    long receivedAt = clock.millis();
+    return new HarborLedger.Change(read(userId), null, clock.millis(), receivedAt);
   }
 
   @Transactional(readOnly = true)
@@ -42,6 +43,7 @@ public class HarborService {
 
   @Transactional
   public HarborLedger.Change change(Long userId, HarborLedger.Action action) {
+    long receivedAt = clock.millis();
     if (Set.of("cast", "sell", "upgrade", "buyFashion", "dispatchBonus").contains(action.type())
         && !locations.permits(userId, action.type(), action.site()))
       throw new CoreException(CoreExceptionCode.FORBIDDEN);
@@ -49,11 +51,13 @@ public class HarborService {
     var account = accounts.forUpdate(userId).orElseThrow();
     var ledger = snapshot(account);
     var previous = Map.copyOf(ledger.wardrobe.look);
-    long now = clock.millis();
-    var receipt = ledger.apply(action, now, ThreadLocalRandom.current());
+    // A reel that reached us inside the window stays valid while it waits for the row lock.
+    // Start a fresh cast when it is actually created so database work does not consume its wait.
+    long actionTime = "reel".equals(action.type()) ? receivedAt : clock.millis();
+    var receipt = ledger.apply(action, actionTime, ThreadLocalRandom.current());
     account.setLedger(json.writeValueAsString(ledger));
     if (!previous.equals(ledger.wardrobe.look))
       events.publishEvent(new HarborLookChanged(userId, Map.copyOf(ledger.wardrobe.look)));
-    return new HarborLedger.Change(ledger, receipt, now);
+    return new HarborLedger.Change(ledger, receipt, clock.millis(), receivedAt);
   }
 }
