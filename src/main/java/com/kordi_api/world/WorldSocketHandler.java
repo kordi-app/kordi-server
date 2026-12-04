@@ -3,6 +3,9 @@ package com.kordi_api.world;
 import com.kordi_api.character.entity.CharacterCatalog;
 import com.kordi_api.character.service.AppearanceChanged;
 import com.kordi_api.character.service.CharacterService;
+import com.kordi_api.harbor.HarborCatalog;
+import com.kordi_api.harbor.HarborLookChanged;
+import com.kordi_api.harbor.HarborService;
 import com.kordi_api.user.entity.User;
 import com.kordi_api.user.repository.UserRepository;
 import java.io.IOException;
@@ -12,7 +15,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -33,6 +35,7 @@ import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -90,6 +93,8 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
 
   private static final String PLAYER_ID = "playerId";
   private static final String USER_ID = "userId";
+  private static final String GUEST_TAILOR_AT = "guestTailorAt";
+  private static final int GUEST_TAILOR_INTERVAL_MS = 300;
   private static final String CLIENT_IP = "clientIp";
   private static final String CONNECTED_AT = "connectedAt";
   private static final String LAST_SEEN = "lastSeen";
@@ -141,6 +146,7 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
   private final ConnectionLimiter connectionLimiter;
   private final JsonMapper jsonMapper;
   private final UserRepository userRepository;
+  private final HarborService harborService;
   private final Map<String, WorldOutbox> sessions = new ConcurrentHashMap<>();
 
   /** 소켓마다 보내는 일을 맡는 가상 스레드 (테스트에서는 바꿔 끼운다) */
@@ -178,19 +184,30 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
     // 줄을 먼저 등록해 둔다: welcome을 만드는 사이 들어온 다른 사람 소식도 잃지 않고 welcome 뒤에 간다
     sessions.put(me.id(), outbox);
 
-    outbox.start(
-        jsonMapper.writeValueAsString(
+    var players = List.copyOf(lobby.playersIn(channel));
+    var welcome =
+        new HashMap<String, Object>(
             Map.of(
                 "t", "welcome",
                 "id", me.id(),
                 "region", channel.region(),
                 "ch", channel.number(),
-                "players", List.copyOf(lobby.playersIn(channel)),
+                "players", players,
                 "online", lobby.totalPlayers(),
                 "regions", lobby.playersPerRegion(),
                 "sky", lobby.skyLeft(channel, now()),
                 "balls", lobby.ballsIn(channel, now()),
-                "v", PROTOCOL_VERSION)));
+                "v", PROTOCOL_VERSION));
+    welcome.put("fishFx", true);
+    welcome.put("tailorSync", true);
+    outbox.start(jsonMapper.writeValueAsString(welcome));
+    for (WorldPlayer player : players) {
+      WorldOutbox peer = sessions.get(player.id());
+      if (peer != null
+          && peer.session().getAttributes().get("fishFx") instanceof WorldFishingFx fx) {
+        fx.snapshot(player.id(), now()).ifPresent(packet -> offer(me.id(), packet));
+      }
+    }
     broadcastToChannel(channel, Map.of("t", "join", "p", me), me.id());
   }
 
@@ -206,6 +223,30 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
       String type = node.path("t").asString("");
       if ("ping".equals(type)) {
         return; // 살아 있음: LAST_SEEN만 갱신
+      }
+      if ("fishFx".equals(type)) {
+        String phase = node.path("phase").asString("");
+        if ("cast".equals(phase)
+            && (!node.path("wait").isIntegralNumber() || !node.path("window").isIntegralNumber()))
+          return;
+        int wait = node.path("wait").asInt(-1);
+        int window = node.path("window").asInt(-1);
+        var channel = lobby.fishingChannel(id);
+        if (channel.isPresent()) {
+          var fx =
+              (WorldFishingFx)
+                  session.getAttributes().computeIfAbsent("fishFx", key -> new WorldFishingFx());
+          if (fx.allow(phase, wait, window, now())) {
+            var packet =
+                new HashMap<String, Object>(Map.of("t", "fishFx", "id", id, "phase", phase));
+            if ("cast".equals(phase)) {
+              packet.put("wait", wait);
+              packet.put("window", window);
+            }
+            broadcastToChannel(channel.get(), packet, id);
+          }
+        }
+        return;
       }
       if ("bell".equals(type)) {
         lobby
@@ -244,12 +285,17 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
         takeNecklace(session, id);
         return;
       }
+      if ("tailor".equals(type)) {
+        guestTailoring(session, id, node.path("tailoring"));
+        return;
+      }
       if ("auth".equals(type)) {
         ticketService
             .redeem(node.path("ticket").asString(null))
             .ifPresent(
                 userId -> {
                   session.getAttributes().put(USER_ID, userId);
+                  lobby.associateHarborMember(id, userId);
                   identify(id, userId);
                 });
         return;
@@ -371,23 +417,46 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
    * 나머지는 반영한다.
    */
   private void identify(String playerId, Long userId) {
-    Optional<WorldLobby.Seat> seat = Optional.empty();
     try {
-      seat =
-          userRepository
-              .findById(userId)
-              .map(User::getNickname)
-              .flatMap(nickname -> lobby.rename(playerId, nickname));
+      userRepository
+          .findById(userId)
+          .map(User::getNickname)
+          .flatMap(nickname -> lobby.rename(playerId, nickname));
     } catch (RuntimeException e) {
       log.debug("[World] nickname load failed: {}", e.getMessage());
     }
     try {
       WorldLook look = WorldLook.of(characterService.get(userId).appearance());
-      seat = lobby.dress(playerId, look);
+      lobby.dress(playerId, look);
     } catch (RuntimeException e) {
       log.debug("[World] look load failed: {}", e.getMessage());
     }
-    seat.ifPresent(this::announceLook);
+    // Authentication always replaces the transient guest fit, including when the member owns no
+    // gear.
+    Map<String, String> tailoring = Map.of();
+    try {
+      tailoring = harborService.look(userId);
+    } catch (RuntimeException e) {
+      log.debug("[World] tailoring load failed: {}", e.getMessage());
+    }
+    lobby.tailor(playerId, tailoring).ifPresent(this::announceLook);
+  }
+
+  private void guestTailoring(WebSocketSession session, String playerId, JsonNode node) {
+    var attributes = session.getAttributes();
+    if (attributes.containsKey(USER_ID) || !node.isObject() || node.size() > 3) return;
+    long current = now();
+    if (attributes.get(GUEST_TAILOR_AT) instanceof Long previous
+        && current - previous < GUEST_TAILOR_INTERVAL_MS) return;
+    Map<String, String> look = new HashMap<>();
+    for (var entry : node.properties()) {
+      String slot = entry.getKey();
+      var item = entry.getValue();
+      if (!item.isString() || !HarborCatalog.matchesSlot(slot, item.asString())) return;
+      look.put(slot, item.asString());
+    }
+    attributes.put(GUEST_TAILOR_AT, current);
+    lobby.tailor(playerId, look).ifPresent(this::announceLook);
   }
 
   private void dress(String playerId, WorldLook look) {
@@ -402,6 +471,7 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
     payload.put("id", p.id());
     payload.put("name", p.name());
     payload.put("look", p.look());
+    payload.put("tailoring", p.tailoring());
     broadcastToChannel(seat.channel(), payload, null);
   }
 
@@ -416,6 +486,16 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
         (playerId, outbox) -> {
           if (event.userId().equals(outbox.session().getAttributes().get(USER_ID))) {
             dress(playerId, look);
+          }
+        });
+  }
+
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+  public void onHarborLookChanged(HarborLookChanged event) {
+    sessions.forEach(
+        (playerId, outbox) -> {
+          if (event.userId().equals(outbox.session().getAttributes().get(USER_ID))) {
+            lobby.tailor(playerId, event.look()).ifPresent(this::announceLook);
           }
         });
   }

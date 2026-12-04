@@ -12,6 +12,8 @@ import com.kordi_api.character.entity.CharacterCatalog;
 import com.kordi_api.character.service.CharacterService;
 import com.kordi_api.course.service.CourseRecordService;
 import com.kordi_api.global.store.InMemoryExpiringStoreFactory;
+import com.kordi_api.harbor.HarborLookChanged;
+import com.kordi_api.harbor.HarborService;
 import com.kordi_api.user.entity.User;
 import com.kordi_api.user.repository.UserRepository;
 import java.net.InetSocketAddress;
@@ -49,6 +51,7 @@ class WorldSocketHandlerTest {
   private final WorldTicketService tickets =
       new WorldTicketService(new InMemoryExpiringStoreFactory(Clock.systemUTC()));
   private final CharacterService characterService = mock(CharacterService.class);
+  private final HarborService harborService = mock(HarborService.class);
   private final UserRepository userRepository = mock(UserRepository.class);
   private WorldSocketHandler handler;
 
@@ -63,9 +66,73 @@ class WorldSocketHandlerTest {
             characterService,
             limiter,
             json,
-            userRepository);
+            userRepository,
+            harborService);
     handler.useSendExecutor(Runnable::run); // 보내기를 부른 자리에서 바로 (결정적)
     handler.start();
+  }
+
+  @Test
+  void harborLookIsVerifiedForMembersAndReachesCurrentAndJoiningPeers() throws Exception {
+    FakeSession observer = connect("1.1.1.1", "observer");
+    FakeSession member = connect("2.2.2.2", "member");
+    var original = Map.of("headwear", "buoy-cap");
+    var equipped = Map.of("garment", "tide-sailor", "trinket", "moth-wings");
+    given(harborService.look(27L)).willReturn(original);
+    handler.handleTextMessage(
+        member,
+        new TextMessage(
+            json.writeValueAsString(Map.of("t", "auth", "ticket", tickets.issue(27L)))));
+    assertThat(observer.last("look").path("tailoring").path("headwear").asString())
+        .isEqualTo("buoy-cap");
+
+    // An authenticated socket cannot override the committed wardrobe with a guest packet.
+    int prior = observer.count("look");
+    handler.handleTextMessage(
+        member,
+        new TextMessage(
+            json.writeValueAsString(
+                Map.of("t", "tailor", "tailoring", Map.of("headwear", "orrery-halo")))));
+    assertThat(observer.count("look")).isEqualTo(prior);
+
+    handler.onHarborLookChanged(new HarborLookChanged(27L, equipped));
+    assertThat(observer.last("look").path("tailoring").path("trinket").asString())
+        .isEqualTo("moth-wings");
+    FakeSession newcomer = connect("3.3.3.3", "new");
+    boolean inWelcome = false;
+    for (JsonNode peer : newcomer.last("welcome").path("players")) {
+      if (peer.path("id").asString().equals(idOf(member))) {
+        inWelcome = peer.path("tailoring").path("garment").asString().equals("tide-sailor");
+      }
+    }
+    assertThat(inWelcome).isTrue();
+    handler.onHarborLookChanged(new HarborLookChanged(27L, Map.of()));
+    assertThat(observer.last("look").path("tailoring").size()).isZero();
+  }
+
+  @Test
+  void guestFittingsAreTransientSlotValidatedAndRateLimited() throws Exception {
+    FakeSession observer = connect("1.1.1.1", "observer");
+    FakeSession guest = connect("2.2.2.2", "guest");
+    assertThat(observer.last("welcome").path("tailorSync").asBoolean()).isTrue();
+    handler.handleTextMessage(
+        guest,
+        new TextMessage(
+            json.writeValueAsString(
+                Map.of("t", "tailor", "tailoring", Map.of("garment", "buoy-cap")))));
+    assertThat(observer.count("look")).isZero();
+    handler.handleTextMessage(
+        guest,
+        new TextMessage(
+            json.writeValueAsString(
+                Map.of("t", "tailor", "tailoring", Map.of("trinket", "pearl-collar")))));
+    assertThat(observer.last("look").path("tailoring").path("trinket").asString())
+        .isEqualTo("pearl-collar");
+    handler.handleTextMessage(guest, new TextMessage("{\"t\":\"tailor\",\"tailoring\":{}}"));
+    assertThat(observer.count("look")).isOne();
+    handler.afterConnectionClosed(guest, CloseStatus.NORMAL);
+    assertThat(connect("2.2.2.2", "guest").last("welcome").path("players").toString())
+        .doesNotContain("pearl-collar");
   }
 
   @AfterEach
@@ -385,6 +452,36 @@ class WorldSocketHandlerTest {
   }
 
   // --- helpers ---
+
+  @Test
+  void shorelineCastHasBoundedChannelOnlyEffectsAndReplaysWhileActive() throws Exception {
+    FakeSession angler = connect("4.3.2.1", "angler");
+    FakeSession observer = connect("4.3.2.2", "observer");
+    var cast =
+        new TextMessage("{\"t\":\"fishFx\",\"phase\":\"cast\",\"wait\":2500,\"window\":1800}");
+    var reel = new TextMessage("{\"t\":\"fishFx\",\"phase\":\"reel\"}");
+    handler.handleTextMessage(angler, cast);
+    assertThat(observer.count("fishFx")).isZero();
+    lobby.move(idOf(angler), new WorldMove(5.0, 0.0, -77.0, Math.PI, null, null), 1000);
+    handler.handleTextMessage(angler, reel);
+    handler.handleTextMessage(
+        angler,
+        new TextMessage("{\"t\":\"fishFx\",\"phase\":\"cast\",\"wait\":90000,\"window\":1800}"));
+    assertThat(observer.count("fishFx")).isZero();
+    handler.handleTextMessage(angler, cast);
+    handler.handleTextMessage(angler, cast);
+    awaitCount(observer, "fishFx", 1);
+    assertThat(observer.last("fishFx").path("id").asString()).isEqualTo(idOf(angler));
+    assertThat(observer.last("fishFx").path("window").asInt()).isEqualTo(1800);
+    FakeSession newcomer = connect("4.3.2.3", "newcomer");
+    awaitType(newcomer, "fishFx");
+    assertThat(newcomer.last("fishFx").path("resumed").asBoolean()).isTrue();
+    handler.handleTextMessage(angler, reel);
+    handler.handleTextMessage(angler, reel);
+    awaitCount(observer, "fishFx", 2);
+    assertThat(observer.last("fishFx").path("phase").asString()).isEqualTo("reel");
+    assertThat(angler.count("fishFx")).isZero();
+  }
 
   private FakeSession connect(String ip, String name) throws Exception {
     return connect(ip, name, null);

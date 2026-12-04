@@ -1,5 +1,7 @@
 package com.kordi_api.world;
 
+import java.util.Map;
+
 /**
  * 접속 중인 플레이어의 현재 상태. 클라이언트에 그대로 직렬화된다.
  *
@@ -15,17 +17,39 @@ public record WorldPlayer(
     double h,
     Integer m,
     String e,
-    WorldLook look) {
+    WorldLook look,
+    Map<String, String> tailoring) {
+
+  public WorldPlayer {
+    tailoring = tailoring == null ? Map.of() : Map.copyOf(tailoring);
+  }
+
+  public WorldPlayer(
+      String id,
+      String name,
+      double x,
+      double y,
+      double z,
+      double h,
+      Integer m,
+      String e,
+      WorldLook look) {
+    this(id, name, x, y, z, h, m, e, look, Map.of());
+  }
 
   public WorldPlayer moved(double x, double y, double z, double h, Integer m, String e) {
-    return new WorldPlayer(id, name, x, y, z, h, m, e, look);
+    return new WorldPlayer(id, name, x, y, z, h, m, e, look, tailoring);
   }
 
   public WorldPlayer named(String name) {
-    return new WorldPlayer(id, name, x, y, z, h, m, e, look);
+    return new WorldPlayer(id, name, x, y, z, h, m, e, look, tailoring);
   }
 
   public WorldPlayer dressed(WorldLook look) {
-    return new WorldPlayer(id, name, x, y, z, h, m, e, look);
+    return new WorldPlayer(id, name, x, y, z, h, m, e, look, tailoring);
+  }
+
+  public WorldPlayer tailored(Map<String, String> next) {
+    return new WorldPlayer(id, name, x, y, z, h, m, e, look, next);
   }
 }

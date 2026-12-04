@@ -181,6 +181,7 @@ public class WorldLobby {
   private final Map<String, Long> lastBallAt = new ConcurrentHashMap<>();
   private final Map<ChannelKey, Sky> skies = new ConcurrentHashMap<>();
   private final Map<String, ChannelKey> channelOf = new ConcurrentHashMap<>();
+  private final Map<String, HarborLocations.Presence> harborMembers = new ConcurrentHashMap<>();
   private final Map<String, Long> lastMoveAt = new ConcurrentHashMap<>();
   private final AtomicLong sequence = new AtomicLong();
 
@@ -202,6 +203,28 @@ public class WorldLobby {
     channel.players.put(id, player);
     channelOf.put(id, channelNo);
     return Optional.of(new Seat(channelNo, player));
+  }
+
+  void associateHarborMember(String playerId, long userId) {
+    channelOf.computeIfPresent(
+        playerId,
+        (id, seat) -> {
+          HarborLocations.Presence member = harborMembers.get(id);
+          if (member == null || member.userId != userId) {
+            member = new HarborLocations.Presence(userId, seat.region());
+            Long at = lastMoveAt.get(id);
+            Channel channel = channels.get(seat);
+            WorldPlayer player = channel == null ? null : channel.players.get(id);
+            if (at != null && player != null) member.observe(player, at);
+            harborMembers.put(id, member);
+          }
+          return seat;
+        });
+  }
+
+  boolean permitsHarbor(long userId, String type, String site) {
+    return harborMembers.values().stream()
+        .anyMatch(member -> member.userId == userId && member.permits(type, site));
   }
 
   /** 이동 반영. 유효하지 않거나 너무 잦은 메시지면 false (무시). */
@@ -233,6 +256,8 @@ public class WorldLobby {
         id,
         (key, seat) -> {
           lastMoveAt.put(id, nowMillis);
+          HarborLocations.Presence member = harborMembers.get(id);
+          if (member != null) member.observe(updated, nowMillis);
           if (JOURNEY_REGIONS.contains(seat.region())) {
             follow(id, seat.region(), updated, nowMillis);
           }
@@ -327,6 +352,10 @@ public class WorldLobby {
   }
 
   /** 모습 변경. 그 사람이 있는 채널과 바뀐 상태를 돌려준다 (없으면 empty). */
+  public Optional<Seat> tailor(String id, Map<String, String> tailoring) {
+    return update(id, p -> p.tailored(tailoring));
+  }
+
   public Optional<Seat> dress(String id, WorldLook look) {
     return update(id, p -> p.dressed(look));
   }
@@ -508,6 +537,7 @@ public class WorldLobby {
   public synchronized Optional<ChannelKey> leave(String id) {
     ChannelKey channelNo = channelOf.remove(id);
     lastMoveAt.remove(id);
+    harborMembers.remove(id);
     journeys.remove(id);
     for (int i = 0; i < MAX_BALLS; i++) {
       lastBallAt.remove(ballRateKey(id, i));
@@ -550,6 +580,13 @@ public class WorldLobby {
       }
     }
     return moved;
+  }
+
+  Optional<ChannelKey> fishingChannel(String id) {
+    var key = channelOf.get(id);
+    var channel = key == null || !DEFAULT_REGION.equals(key.region()) ? null : channels.get(key);
+    var player = channel == null ? null : channel.players.get(id);
+    return player != null && WorldFishingFx.nearWater(player) ? Optional.of(key) : Optional.empty();
   }
 
   public Optional<ChannelKey> channelOf(String id) {

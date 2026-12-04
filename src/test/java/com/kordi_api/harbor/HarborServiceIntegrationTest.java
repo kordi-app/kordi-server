@@ -1,0 +1,89 @@
+package com.kordi_api.harbor;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+import com.kordi_api.support.IntegrationTest;
+import com.kordi_api.support.MutableClock;
+import com.kordi_api.user.entity.OAuthProvider;
+import com.kordi_api.user.entity.User;
+import com.kordi_api.user.repository.UserRepository;
+import com.kordi_api.world.HarborLocations;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.*;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+@IntegrationTest
+class HarborServiceIntegrationTest {
+  @Autowired HarborService harbor;
+  @Autowired UserRepository users;
+  @Autowired MutableClock clock;
+  @MockitoBean HarborLocations locations;
+
+  Long player() {
+    String tag = "fish-" + Long.toString(System.nanoTime(), 36);
+    return users
+        .saveAndFlush(
+            User.builder()
+                .email(tag + "@example.test")
+                .nickname(tag)
+                .oauthId(tag)
+                .oauthProvider(OAuthProvider.GOOGLE)
+                .build())
+        .getId();
+  }
+
+  HarborLedger.Action act(String type, String site, String id, String item, String slot) {
+    return new HarborLedger.Action(type, site, id, item, slot);
+  }
+
+  @Test
+  void catchSellAndConcurrentPurchasePersistOnceAcrossSessions() throws Exception {
+    Long user = player();
+    when(locations.permits(eq(user), anyString(), nullable(String.class))).thenReturn(true);
+    var sale = act("sell", null, null, null, null);
+    for (int i = 0; i < 2; i++) {
+      String id = UUID.randomUUID().toString();
+      var cast = harbor.change(user, act("cast", "front", id, null, null)).ledger().cast;
+      clock.set(cast.bite());
+      var reel = act("reel", "front", id, null, null);
+      assertThat(harbor.change(user, reel).receipt().type()).isEqualTo("caught");
+      assertThat(harbor.change(user, reel).receipt().type()).isEqualTo("stale");
+    }
+    long coins = harbor.change(user, sale).ledger().coins;
+    assertThat(coins).isGreaterThanOrEqualTo(14);
+    assertThat(harbor.change(user, sale).receipt().type()).isEqualTo("empty");
+    var order = act("buyFashion", null, null, "tide-sailor", null);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      Callable<String> click = () -> harbor.change(user, order).receipt().type();
+      var results = pool.invokeAll(List.of(click, click));
+      assertThat(List.of(results.get(0).get(), results.get(1).get()))
+          .containsExactlyInAnyOrder("owned", "bought");
+    }
+    assertThat(harbor.get(user).ledger().coins).isEqualTo(coins - 12);
+    assertThat(harbor.look(user)).containsEntry("garment", "tide-sailor");
+    assertThat(harbor.get(player()).ledger().wardrobe.owned).isEmpty();
+    harbor.change(user, act("removeFashion", null, null, null, "garment"));
+    assertThat(harbor.look(user)).isEmpty();
+    assertThat(
+            harbor
+                .change(user, act("wearFashion", null, null, "aurora-mantle", null))
+                .receipt()
+                .type())
+        .isEqualTo("stale");
+    assertThat(harbor.get(user).ledger().wardrobe.owned).containsExactly("tide-sailor");
+  }
+
+  @Test
+  void offlineOrWrongLocationCannotStartEarning() {
+    Long user = player();
+    assertThatThrownBy(
+            () ->
+                harbor.change(user, act("cast", "front", UUID.randomUUID().toString(), null, null)))
+        .isInstanceOf(com.kordi_api.global.exception.CoreException.class);
+    assertThat(harbor.get(user).ledger().cast).isNull();
+  }
+}

@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import com.kordi_api.character.service.CharacterService;
 import com.kordi_api.course.service.CourseRecordService;
 import com.kordi_api.global.store.InMemoryExpiringStoreFactory;
+import com.kordi_api.harbor.HarborService;
 import com.kordi_api.user.repository.UserRepository;
 import java.time.Clock;
 import org.junit.jupiter.api.Test;
@@ -29,6 +30,7 @@ class WorldSocketWiringTest {
         .withBean(CourseRecordService.class, () -> mock(CourseRecordService.class))
         .withBean(CharacterService.class, () -> mock(CharacterService.class))
         .withBean(UserRepository.class, () -> mock(UserRepository.class))
+        .withBean(HarborService.class, () -> mock(HarborService.class))
         .withBean(WorldProgress.class)
         .withBean(WorldSocketHandler.class)
         .run(context -> assertThat(context).hasNotFailed().hasSingleBean(WorldSocketHandler.class));
