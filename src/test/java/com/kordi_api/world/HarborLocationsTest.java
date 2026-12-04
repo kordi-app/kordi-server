@@ -62,6 +62,20 @@ class HarborLocationsTest {
   }
 
   @Test
+  void permitsBothOuterFrontCornersAndPreservesTheNarrowerNorthPier() {
+    String id = seat("hall");
+    lobby.associateHarborMember(id, 4);
+    for (double dx : new double[] {-8, 8}) {
+      stand(id, -2.5 + dx, .067, 51.8, 0);
+      assertThat(harbor.permits(4L, "cast", "front")).isTrue();
+      stand(id, -2.5 + dx, .067, 46.4, 0);
+      assertThat(harbor.permits(4L, "cast", "front")).isFalse();
+      stand(id, 16 + dx, .067, -80.3, Math.PI);
+      assertThat(harbor.permits(4L, "cast", "north")).isFalse();
+    }
+  }
+
+  @Test
   void onlyCountsTheOrderedCourierRouteOnOneAuthenticatedSocketAtPlausibleSpeed() {
     String id = seat("neon");
     lobby.associateHarborMember(id, 7);

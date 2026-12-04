@@ -28,15 +28,25 @@ public final class HarborLocations {
   }
 
   private static boolean deck(double x, double z) {
-    return deck(x, z, -2.5, 50.3, 37.5, 1) || deck(x, z, 16, -79.2, -67.5, -1);
+    return deck(x, z, -2.5, 50.3, 37.5, 1, 8, 18, -5.6)
+        || deck(x, z, 16, -79.2, -67.5, -1, 4.6, 9.4, -2.85);
   }
 
   private static boolean deck(
-      double x, double z, double centerX, double centerZ, double startZ, int out) {
+      double x,
+      double z,
+      double centerX,
+      double centerZ,
+      double startZ,
+      int out,
+      double gangwayWidth,
+      double platformWidth,
+      double platformStart) {
     double depth = out * (z - centerZ);
     return out * (z - startZ) >= 0
         && depth <= 2.41
-        && Math.abs(x - centerX) <= (depth >= -2.86 ? 4.71 : 2.31);
+        && Math.abs(x - centerX)
+            <= (depth >= platformStart - 0.01 ? platformWidth : gangwayWidth) / 2 + 0.01;
   }
 
   private static boolean facingSea(WorldPlayer p, String site) {
