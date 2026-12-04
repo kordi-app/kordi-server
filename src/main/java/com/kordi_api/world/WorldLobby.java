@@ -135,6 +135,8 @@ public class WorldLobby {
   private static final class Channel {
     final Map<String, WorldPlayer> players = new ConcurrentHashMap<>();
     final Set<String> dirty = ConcurrentHashMap.newKeySet();
+    // Join/leave publish a new snapshot. Moves and broadcasts can keep using the current one.
+    volatile List<String> recipients = List.of();
   }
 
   /** 채널의 자정 종 상태. 채널과 따로 두어, 잠깐 아무도 없던 채널(혼자 친 사람이 새로고침)도 열린 시간을 잃지 않는다. */
@@ -203,6 +205,7 @@ public class WorldLobby {
     String id = Long.toString(sequence.incrementAndGet(), 36);
     WorldPlayer player = new WorldPlayer(id, sanitizeName(rawName), 0, 0, 3.6, 0, null, null, null);
     channel.players.put(id, player);
+    channel.recipients = List.copyOf(channel.players.keySet());
     channelOf.put(id, channelNo);
     return Optional.of(new Seat(channelNo, player));
   }
@@ -565,6 +568,7 @@ public class WorldLobby {
     Channel channel = channels.get(channelNo);
     if (channel != null) {
       channel.players.remove(id);
+      channel.recipients = List.copyOf(channel.players.keySet());
       channel.dirty.remove(id);
       if (channel.players.isEmpty()) {
         channels.remove(channelNo);
@@ -576,6 +580,11 @@ public class WorldLobby {
   public Collection<WorldPlayer> playersIn(ChannelKey channelNo) {
     Channel channel = channels.get(channelNo);
     return channel == null ? List.of() : List.copyOf(channel.players.values());
+  }
+
+  List<String> recipientsIn(ChannelKey channelNo) {
+    Channel channel = channels.get(channelNo);
+    return channel == null ? List.of() : channel.recipients;
   }
 
   public Set<ChannelKey> channelNumbers() {
@@ -618,7 +627,8 @@ public class WorldLobby {
   public Map<String, Integer> playersPerRegion() {
     Map<String, Integer> counts = new HashMap<>();
     REGIONS.forEach(region -> counts.put(region, 0));
-    channelOf.values().forEach(key -> counts.merge(key.region(), 1, Integer::sum));
+    channels.forEach(
+        (key, channel) -> counts.merge(key.region(), channel.recipients.size(), Integer::sum));
     return counts;
   }
 

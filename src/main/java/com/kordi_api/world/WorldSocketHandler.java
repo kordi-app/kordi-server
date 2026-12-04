@@ -629,11 +629,11 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
 
   private void broadcastToChannel(WorldLobby.ChannelKey channel, Object payload, String exceptId) {
     String json = jsonMapper.writeValueAsString(payload);
-    for (WorldPlayer player : lobby.playersIn(channel)) {
-      if (player.id().equals(exceptId)) {
+    for (String id : lobby.recipientsIn(channel)) {
+      if (id.equals(exceptId)) {
         continue;
       }
-      WorldOutbox outbox = sessions.get(player.id());
+      WorldOutbox outbox = sessions.get(id);
       if (outbox != null) {
         outbox.offer(json);
       }

@@ -27,6 +27,26 @@ class WorldLobbyTest {
   }
 
   @Test
+  void broadcastsKeepTheirRecipientsWhileMembersLeaveAndRefillAChannel() {
+    WorldLobby lobby = new WorldLobby();
+    String first = lobby.join("hall", "first").orElseThrow().player().id();
+    for (int i = 1; i < WorldLobby.CHANNEL_CAPACITY; i++) lobby.join("hall", "peer");
+    String nextRoom = lobby.join("hall", "overflow").orElseThrow().player().id();
+    var inFlight = lobby.recipientsIn(hall(1));
+
+    lobby.leave(first);
+    String replacement = lobby.join("hall", "replacement").orElseThrow().player().id();
+    assertThat(inFlight).contains(first).doesNotContain(replacement, nextRoom);
+    assertThat(lobby.recipientsIn(hall(1))).contains(replacement).doesNotContain(first, nextRoom);
+    assertThat(lobby.recipientsIn(hall(2))).containsExactly(nextRoom);
+    assertThat(lobby.playersPerRegion()).containsEntry("hall", WorldLobby.CHANNEL_CAPACITY + 1);
+
+    lobby.leave(nextRoom);
+    assertThat(lobby.recipientsIn(hall(2))).isEmpty();
+    assertThat(lobby.playersPerRegion()).containsEntry("hall", WorldLobby.CHANNEL_CAPACITY);
+  }
+
+  @Test
   void 앞_채널에_빈자리가_생기면_다시_채운다() {
     WorldLobby lobby = new WorldLobby();
     String first = lobby.join("hall", "a").orElseThrow().player().id();
