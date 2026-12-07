@@ -44,7 +44,8 @@ public class HarborService {
   @Transactional
   public HarborLedger.Change change(Long userId, HarborLedger.Action action) {
     long receivedAt = clock.millis();
-    if (Set.of("cast", "sell", "upgrade", "buyFashion", "dispatchBonus").contains(action.type())
+    if (Set.of("cast", "sell", "upgrade", "buyFashion", "dispatchBonus", "buyBait", "startTourney")
+            .contains(action.type())
         && !(action.target() != null && "cast".equals(action.type())
             ? locations.permitsCast(userId, action.site(), action.target())
             : locations.permits(userId, action.type(), action.site())))

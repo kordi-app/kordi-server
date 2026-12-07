@@ -18,7 +18,7 @@ final class WorldFishingFx {
   synchronized boolean allow(String phase, int wait, int window, Target nextTarget, long now) {
     if ("cast".equals(phase)) {
       if (wait < 0
-          || wait > 6500
+          || wait > 10000
           || window < 100
           || window > 4000
           || (lastCast != Long.MIN_VALUE && now - lastCast < 500)) {

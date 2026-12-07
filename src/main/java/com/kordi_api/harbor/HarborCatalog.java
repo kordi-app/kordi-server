@@ -1,5 +1,7 @@
 package com.kordi_api.harbor;
 
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.*;
 
 public final class HarborCatalog {
@@ -77,8 +79,43 @@ public final class HarborCatalog {
     return "north".equals(site) || "front".equals(site) || "stream".equals(site);
   }
 
+  private static List<Fish> table(String site) {
+    return "north".equals(site) ? NORTH : "stream".equals(site) ? STREAM : FRONT;
+  }
+
+  private static final Set<String> DAY =
+      Set.of("wrasse", "amberjack", "clownfish", "butterflyfish", "flyingfish", "blueTang");
+  private static final Set<String> NIGHT =
+      Set.of("wolffish", "dogfish", "monkfish", "lionfish", "needlefish", "crayfish");
+  private static final Set<String> COOL = Set.of("smelt", "cod", "halibut", "herring", "trout");
+
+  static boolean species(String id) {
+    return id != null
+        && java.util.stream.Stream.of(NORTH, FRONT, STREAM)
+            .flatMap(List::stream)
+            .anyMatch(fish -> fish.id.equals(id));
+  }
+
+  static Fish seasonalCatchAt(String site, double roll, long now) {
+    var local = Instant.ofEpochMilli(now).atOffset(ZoneOffset.ofHours(9));
+    boolean day = local.getHour() >= 6 && local.getHour() < 19;
+    boolean cool = local.getMonthValue() >= 10 || local.getMonthValue() <= 3;
+    var available =
+        table(site).stream()
+            .filter(f -> day ? !NIGHT.contains(f.id) : !DAY.contains(f.id))
+            .toList();
+    java.util.function.ToDoubleFunction<Fish> weight =
+        f -> Math.pow(.9, f.price) * (cool == COOL.contains(f.id) ? 1.2 : 1);
+    double ticket = roll * available.stream().mapToDouble(weight).sum();
+    for (var fish : available) {
+      ticket -= weight.applyAsDouble(fish);
+      if (ticket < 0) return fish;
+    }
+    return available.getLast();
+  }
+
   static Fish catchAt(String site, double roll) {
-    List<Fish> table = "north".equals(site) ? NORTH : "stream".equals(site) ? STREAM : FRONT;
+    List<Fish> table = table(site);
     double total = table.stream().mapToDouble(f -> Math.pow(.9, f.price)).sum();
     double ticket = total * roll;
     for (var fish : table) {

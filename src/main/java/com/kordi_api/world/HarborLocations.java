@@ -93,21 +93,57 @@ public final class HarborLocations {
 
   static boolean validStreamTarget(WorldPlayer p, Target target) {
     double distance = Math.hypot(target.x() - p.x(), target.z() - p.z());
+    if (!nearStream(p) || !Double.isFinite(distance) || distance < .8 || distance > 9.65)
+      return false;
+    return streamHabitat(target);
+  }
+
+  private static boolean streamHabitat(Target target) {
     double z = target.z(), x = target.x();
-    if (!nearStream(p)
-        || !Double.isFinite(distance)
-        || distance < .8
-        || distance > 9.65
-        || Math.abs(z) < 2.15
-        || Math.abs(z) > 19) return false;
+    if (Math.abs(z) < 2.15 || Math.abs(z) > 19) return false;
     double row = Math.floor(z * 2) / 2, t = (z - row) * 2;
     double center = streamCenter(row) + (streamCenter(row + .5) - streamCenter(row)) * t;
     double width = streamWidth(row) + (streamWidth(row + .5) - streamWidth(row)) * t;
-    if (Math.abs(x - center) > width - .27) return false;
+    if (Math.abs(x - center) > width - .28) return false;
     return Math.hypot(x - (streamCenter(-9) - .8), z + 9) >= .85
         && Math.hypot(x - (streamCenter(-17.5) + 1.1), z + 17.5) >= .72
         && Math.hypot(x - (streamCenter(9.5) + 1.2), z - 9.5) >= .8
         && Math.hypot(x - (streamCenter(18) - .7), z - 18) >= .7;
+  }
+
+  /** Stable fish territories match the silhouettes drawn by the client. */
+  public static Target fishLure(String site, Target target) {
+    if (target == null
+        || !Double.isFinite(target.x())
+        || !Double.isFinite(target.z())
+        || Math.abs(target.x()) > 500
+        || Math.abs(target.z()) > 500) return null;
+    double distance = 2.55;
+    Target nearest = null;
+    for (int gx = (int) Math.floor((target.x() - 2.55) / 4);
+        gx <= Math.floor((target.x() + 2.55) / 4);
+        gx++) {
+      for (int gz = (int) Math.floor((target.z() - 2.55) / 4);
+          gz <= Math.floor((target.z() + 2.55) / 4);
+          gz++) {
+        var school = new Target(gx * 4 + 2, gz * 4 + 2);
+        boolean habitat =
+            "stream".equals(site)
+                ? streamHabitat(school)
+                : shoreDistance(school.x(), school.z()) >= .55 && !deck(school.x(), school.z());
+        if (!habitat) continue;
+        double dx = target.x() - school.x(), dz = target.z() - school.z();
+        double reach = Math.hypot(dx, dz);
+        double angle = Math.floorMod(gx * 17 + gz * 31, 8) * Math.PI / 4;
+        if (reach > distance || (reach > 1.65 && dx * Math.sin(angle) + dz * Math.cos(angle) <= .1))
+          continue;
+        if (nearest == null || reach < distance) {
+          nearest = school;
+          distance = reach;
+        }
+      }
+    }
+    return nearest;
   }
 
   static final long COURIER_RESUME_MS = 5 * 60_000L;
@@ -282,6 +318,10 @@ public final class HarborLocations {
     synchronized boolean permits(String type, String site) {
       if (player == null) return false;
       return switch (type) {
+        case "startTourney" ->
+            region.equals("hall")
+                && ("stream".equals(site) ? nearStream(player) : facingSea(player, site));
+        case "buyBait" -> region.equals("neon") && near(player, 27.5, 8.6, 1.8);
         case "cast" -> region.equals("hall") && facingSea(player, site);
         case "buyFashion" -> region.equals("hall") && near(player, -10, 16.8, 1.85);
         case "sell" -> region.equals("neon") && near(player, 21, 13.4, 1.8);
