@@ -14,10 +14,10 @@ class HarborHabitatTest {
   @Test
   void openWaterCanBeEmptyButBaitAttractsAFishWithoutTrustingTheClient() {
     var ledger = new HarborLedger();
-    var empty = new HarborLedger.Target(52, 4);
+    var empty = new HarborLedger.Target(52, 3);
     assertThat(HarborLocations.fishLure("stream", empty)).isNull();
     assertThat(HarborLocations.fishLure("stream", new HarborLedger.Target(51, 5)))
-        .isEqualTo(new HarborLedger.Target(50, 6));
+        .isEqualTo(new HarborLedger.Target(49.81470588235294, 5.264117647058823));
     assertThat(
             ledger
                 .apply(

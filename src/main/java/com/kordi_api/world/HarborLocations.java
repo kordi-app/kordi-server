@@ -126,7 +126,14 @@ public final class HarborLocations {
       for (int gz = (int) Math.floor((target.z() - 2.55) / 4);
           gz <= Math.floor((target.z() + 2.55) / 4);
           gz++) {
-        var school = new Target(gx * 4 + 2, gz * 4 + 2);
+        int seed = gx * 0x9e3779b1 ^ gz * 0x85ebca77;
+        seed = (seed ^ (seed >>> 16)) * 0x7feb352d;
+        seed ^= seed >>> 15;
+        if ((seed & 255) < 42) continue;
+        var school =
+            new Target(
+                gx * 4 + 2 + ((((seed >>> 8) & 255) / 255.0) - .5) * 2.7,
+                gz * 4 + 2 + ((((seed >>> 16) & 255) / 255.0) - .5) * 2.7);
         boolean habitat =
             "stream".equals(site)
                 ? streamHabitat(school)
@@ -134,7 +141,7 @@ public final class HarborLocations {
         if (!habitat) continue;
         double dx = target.x() - school.x(), dz = target.z() - school.z();
         double reach = Math.hypot(dx, dz);
-        double angle = Math.floorMod(gx * 17 + gz * 31, 8) * Math.PI / 4;
+        double angle = ((seed >>> 24) & 31) * Math.PI / 16;
         if (reach > distance || (reach > 1.65 && dx * Math.sin(angle) + dz * Math.cos(angle) <= .1))
           continue;
         if (nearest == null || reach < distance) {
