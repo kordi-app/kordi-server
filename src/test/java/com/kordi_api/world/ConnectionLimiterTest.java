@@ -2,6 +2,7 @@ package com.kordi_api.world;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.kordi_api.global.ratelimit.IpRateLimitKey;
 import org.junit.jupiter.api.Test;
 
 class ConnectionLimiterTest {
@@ -34,9 +35,9 @@ class ConnectionLimiterTest {
 
   @Test
   void IPv4와_알아볼_수_없는_값은_그대로_센다() {
-    assertThat(ConnectionLimiter.key("1.2.3.4")).isEqualTo("1.2.3.4");
-    assertThat(ConnectionLimiter.key("::ffff:1.2.3.4")).isEqualTo("1.2.3.4");
-    assertThat(ConnectionLimiter.key("unknown")).isEqualTo("unknown");
-    assertThat(ConnectionLimiter.key("not:an:ip")).isEqualTo("not:an:ip");
+    assertThat(IpRateLimitKey.from("1.2.3.4")).isEqualTo("1.2.3.4");
+    assertThat(IpRateLimitKey.from("::ffff:1.2.3.4")).isEqualTo("1.2.3.4");
+    assertThat(IpRateLimitKey.from("unknown")).isEqualTo("unknown");
+    assertThat(IpRateLimitKey.from("not:an:ip")).isEqualTo("not:an:ip");
   }
 }

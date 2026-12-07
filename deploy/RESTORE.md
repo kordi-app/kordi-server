@@ -50,9 +50,9 @@ cd /opt/kordi
 DUMP=$(ls -1 backups/kordi-nightly-*.sql.gz | sort | tail -n 1)
 gzip -t "$DUMP" && echo "gzip OK: $DUMP"
 
-# 1) 임시 MySQL (네트워크·포트 노출 없음, 볼륨 없음 → 종료 시 사라짐)
+# 1) 임시 MySQL (백업을 복구할 대상의 MySQL 버전을 사용하고, 포트는 열지 않음)
 docker run -d --rm --name kordi-restore-drill --network none \
-  -e MYSQL_ROOT_PASSWORD=drill --memory 512m mysql:8.0 \
+  -e MYSQL_ROOT_PASSWORD=drill --memory 512m mysql:8.4 \
   --innodb-buffer-pool-size=128M
 until docker exec kordi-restore-drill mysqladmin ping -uroot -pdrill --silent 2>/dev/null; do sleep 2; done
 

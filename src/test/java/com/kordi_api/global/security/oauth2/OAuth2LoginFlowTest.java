@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.kordi_api.auth.service.LoginCodeService;
@@ -14,6 +15,9 @@ import com.kordi_api.user.entity.User;
 import com.kordi_api.user.repository.UserRepository;
 import jakarta.servlet.http.Cookie;
 import java.net.HttpCookie;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +30,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -37,6 +42,7 @@ import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -59,6 +65,12 @@ class OAuth2LoginFlowTest {
 
   @TestConfiguration(proxyBeanMethods = false)
   static class FakeGoogle {
+    @Bean
+    @Primary
+    Clock fixedClock() {
+      return Clock.fixed(Instant.parse("2026-12-07T00:00:00Z"), ZoneOffset.UTC);
+    }
+
     /** 구글 토큰 엔드포인트 대신 (Spring Security가 이 타입의 빈을 집어 쓴다) */
     @Bean
     OAuth2AccessTokenResponseClient<OAuth2AuthorizationCodeGrantRequest> fakeTokenClient() {
@@ -110,6 +122,20 @@ class OAuth2LoginFlowTest {
             .findFirst()
             .orElseThrow();
     assertThat(authCookie).contains("HttpOnly").contains("SameSite=Lax").contains("Max-Age=180");
+  }
+
+  @Test
+  void 로그인_시작_한도는_클라이언트_IP별로_적용된다() throws Exception {
+    for (int i = 0; i < OAuth2RedirectUriCookieFilter.LOGIN_BURST; i++) {
+      mvc.perform(loginFrom("192.0.2.10")).andExpect(status().is3xxRedirection());
+    }
+
+    mvc.perform(loginFrom("192.0.2.10"))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(header().string(HttpHeaders.RETRY_AFTER, "2"))
+        .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+
+    mvc.perform(loginFrom("192.0.2.11")).andExpect(status().is3xxRedirection());
   }
 
   @Test
@@ -180,6 +206,15 @@ class OAuth2LoginFlowTest {
                 .param("login_nonce", NONCE))
         .andExpect(status().is3xxRedirection())
         .andReturn();
+  }
+
+  private static MockHttpServletRequestBuilder loginFrom(String ip) {
+    return get("/oauth2/authorization/google")
+        .with(
+            request -> {
+              request.setRemoteAddr(ip);
+              return request;
+            });
   }
 
   private static String state(MvcResult start) {

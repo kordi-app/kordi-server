@@ -21,7 +21,8 @@ x-logging: &default-logging
 
 services:
   mysql:
-    # must match the major/minor version of the data already in the volume
+    # .env.example selects 8.4 for new volumes. Keep the 8.0 fallback for older .env files
+    # so running Compose with an existing volume doesn't start a database upgrade.
     image: mysql:${MYSQL_IMAGE_TAG:-8.0}
     restart: unless-stopped
     # no `ports:` — MySQL is reachable only from the internal network (api, and

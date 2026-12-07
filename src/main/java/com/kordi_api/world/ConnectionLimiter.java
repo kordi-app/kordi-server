@@ -1,9 +1,6 @@
 package com.kordi_api.world;
 
-import java.net.Inet6Address;
-import java.net.InetAddress;
-import java.net.UnknownHostException;
-import java.util.HexFormat;
+import com.kordi_api.global.ratelimit.IpRateLimitKey;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
@@ -28,7 +25,7 @@ public class ConnectionLimiter {
   public boolean tryAcquire(String ip) {
     boolean[] ok = {false};
     counts.compute(
-        key(ip),
+        IpRateLimitKey.from(ip),
         (k, n) -> {
           int current = n == null ? 0 : n;
           if (current >= MAX_PER_IP) {
@@ -41,24 +38,6 @@ public class ConnectionLimiter {
   }
 
   public void release(String ip) {
-    counts.computeIfPresent(key(ip), (k, n) -> n <= 1 ? null : n - 1);
-  }
-
-  /** IPv6 주소는 앞 64비트(/64)로 묶는다. IPv4(IPv4-mapped 포함)와 알아볼 수 없는 값은 그대로. */
-  static String key(String ip) {
-    if (ip == null || ip.indexOf(':') < 0) {
-      return ip;
-    }
-    try {
-      // a literal containing ':' is parsed, never looked up in DNS
-      InetAddress address = InetAddress.getByName(ip);
-      if (address instanceof Inet6Address) {
-        byte[] bytes = address.getAddress();
-        return HexFormat.of().formatHex(bytes, 0, 8) + "::/64";
-      }
-      return address.getHostAddress();
-    } catch (UnknownHostException | SecurityException e) {
-      return ip;
-    }
+    counts.computeIfPresent(IpRateLimitKey.from(ip), (k, n) -> n <= 1 ? null : n - 1);
   }
 }

@@ -5,14 +5,14 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.context.annotation.Bean;
 import org.testcontainers.mysql.MySQLContainer;
 
-/** 통합 테스트용 MySQL (운영과 같은 8.0). 로컬 DB나 .env 없이 테스트가 돌도록. */
+/** 새 운영 서버와 같은 MySQL 8.4 LTS. 로컬 DB나 .env 없이 테스트가 돌도록. */
 @TestConfiguration(proxyBeanMethods = false)
 public class MySqlContainerConfig {
 
   @Bean
   @ServiceConnection
   MySQLContainer mysql() {
-    return new MySQLContainer("mysql:8.0")
+    return new MySQLContainer("mysql:8.4")
         .withCommand("--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci");
   }
 }

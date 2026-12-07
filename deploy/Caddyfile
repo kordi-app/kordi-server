@@ -32,18 +32,8 @@
 		}
 	}
 
-	# --- Rate limiting for /oauth2/authorization/* -------------------------------------------
-	# Stock Caddy has NO rate limiting directive. Options:
-	#   1. Build Caddy with the third-party plugin github.com/mholt/caddy-ratelimit
-	#      (xcaddy build --with github.com/mholt/caddy-ratelimit, or a custom image FROM
-	#      caddy:2-builder), then add a `rate_limit` block for `path /oauth2/authorization/*`
-	#      keyed on {remote_host}. Follow the plugin README for exact syntax and the required
-	#      `order rate_limit before ...` global option — it is not part of core Caddy.
-	#   2. Put AWS WAF (ALB/CloudFront) or Cloudflare in front and add a rate-based rule for
-	#      that path.
-	#   3. Rate-limit in the application (e.g. a servlet filter / bucket4j).
-	# Until one of these is in place, /oauth2/authorization/* is not rate limited.
-	# ----------------------------------------------------------------------------------------
+	# The API limits login starts by client IP. Caddy provides the address through
+	# X-Forwarded-For, which Tomcat resolves on the private network.
 
 	handle {
 		reverse_proxy api:8080
