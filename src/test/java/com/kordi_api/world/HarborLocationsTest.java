@@ -28,6 +28,25 @@ class HarborLocationsTest {
   }
 
   @Test
+  void validatesPickedWaterAndRejectsTheXylophoneDeckBanksAndRocks() {
+    String id = seat("hall");
+    lobby.associateHarborMember(id, 5);
+    stand(id, 49, .5, 0, 0);
+    assertThat(harbor.permitsCast(5L, "stream", new HarborLedger.Target(51, 4))).isTrue();
+    assertThat(harbor.permitsCast(5L, "stream", new HarborLedger.Target(49, 1))).isFalse();
+    assertThat(harbor.permitsCast(5L, "stream", new HarborLedger.Target(46, 4))).isFalse();
+    assertThat(harbor.permits(5L, "cast", "stream")).isFalse();
+    stand(id, 56.5, 0, 8, 0);
+    assertThat(harbor.permitsCast(5L, "stream", new HarborLedger.Target(52.32, 9.5))).isFalse();
+    assertThat(harbor.permitsCast(5L, "stream", new HarborLedger.Target(51.4, 11))).isTrue();
+
+    stand(id, -2.5, .067, 52, 0);
+    assertThat(harbor.permitsCast(5L, "front", new HarborLedger.Target(1, 56))).isTrue();
+    assertThat(harbor.permitsCast(5L, "front", new HarborLedger.Target(0, 51))).isFalse();
+    assertThat(harbor.permitsCast(5L, "front", new HarborLedger.Target(1, 64))).isFalse();
+  }
+
+  @Test
   void authenticatesTheMovingSeatAndRemovesItOnLogoutOrDisconnect() {
     String a = seat("hall"), b = seat("neon");
     stand(a, -10, 0, 16.8, 0);

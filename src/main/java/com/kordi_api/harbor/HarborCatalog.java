@@ -33,6 +33,8 @@ public final class HarborCatalog {
           new Fish("needlefish", 8),
           new Fish("parrotfish", 16),
           new Fish("blueTang", 18));
+  private static final List<Fish> STREAM =
+      List.of(new Fish("minnow", 5), new Fish("trout", 14), new Fish("crayfish", 19));
   private static final Map<String, Piece> PIECES = new HashMap<>();
 
   static {
@@ -72,11 +74,11 @@ public final class HarborCatalog {
   }
 
   static boolean site(String site) {
-    return "north".equals(site) || "front".equals(site);
+    return "north".equals(site) || "front".equals(site) || "stream".equals(site);
   }
 
   static Fish catchAt(String site, double roll) {
-    List<Fish> table = "north".equals(site) ? NORTH : FRONT;
+    List<Fish> table = "north".equals(site) ? NORTH : "stream".equals(site) ? STREAM : FRONT;
     double total = table.stream().mapToDouble(f -> Math.pow(.9, f.price)).sum();
     double ticket = total * roll;
     for (var fish : table) {
@@ -87,7 +89,8 @@ public final class HarborCatalog {
   }
 
   static long value(Map<String, Integer> basket) {
-    return java.util.stream.Stream.concat(NORTH.stream(), FRONT.stream())
+    return java.util.stream.Stream.of(NORTH, FRONT, STREAM)
+        .flatMap(List::stream)
         .mapToLong(f -> (long) basket.getOrDefault(f.id, 0) * f.price)
         .sum();
   }

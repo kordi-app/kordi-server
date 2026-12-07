@@ -20,14 +20,21 @@ public class HarborLedger {
     public Map<String, String> look = new HashMap<>();
   }
 
-  public record Cast(String id, String site, long bite, long end) {}
+  public record Target(double x, double z) {}
+
+  public record Cast(String id, String site, long bite, long end, Long started, Target target) {}
 
   public record Action(
       @NotBlank @Size(max = 24) String type,
       @Size(max = 12) String site,
       @Size(max = 36) String id,
       @Size(max = 24) String item,
-      @Size(max = 10) String slot) {}
+      @Size(max = 10) String slot,
+      Target target) {
+    public Action(String type, String site, String id, String item, String slot) {
+      this(type, site, id, item, slot, null);
+    }
+  }
 
   public record Receipt(String type, String fish, Long coins) {
     static Receipt of(String type) {
@@ -43,8 +50,8 @@ public class HarborLedger {
         if (!HarborCatalog.site(a.site()) || a.id() == null || !a.id().matches("[0-9a-fA-F-]{36}"))
           throw invalid();
         if (cast != null && now <= cast.end()) yield Receipt.of("stale");
-        long bite = now + 1700 + random.nextInt(2001);
-        cast = new Cast(a.id(), a.site(), bite, bite + (upgraded ? 3200 : 1800));
+        long bite = now + 3000 + random.nextInt(3201);
+        cast = new Cast(a.id(), a.site(), bite, bite + (upgraded ? 1900 : 1100), now, a.target());
         yield Receipt.of("cast");
       }
       case "reel" -> {

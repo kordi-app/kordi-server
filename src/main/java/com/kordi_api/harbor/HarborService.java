@@ -45,7 +45,9 @@ public class HarborService {
   public HarborLedger.Change change(Long userId, HarborLedger.Action action) {
     long receivedAt = clock.millis();
     if (Set.of("cast", "sell", "upgrade", "buyFashion", "dispatchBonus").contains(action.type())
-        && !locations.permits(userId, action.type(), action.site()))
+        && !(action.target() != null && "cast".equals(action.type())
+            ? locations.permitsCast(userId, action.site(), action.target())
+            : locations.permits(userId, action.type(), action.site())))
       throw new CoreException(CoreExceptionCode.FORBIDDEN);
     accounts.createIfMissing(userId, json.writeValueAsString(new HarborLedger()));
     var account = accounts.forUpdate(userId).orElseThrow();

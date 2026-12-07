@@ -1,6 +1,7 @@
 package com.kordi_api.world;
 
 import com.kordi_api.character.entity.CharacterCatalog;
+import com.kordi_api.harbor.HarborLedger.Target;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -240,6 +241,11 @@ public class WorldLobby {
   boolean permitsHarbor(long userId, String type, String site) {
     return harborMembers.values().stream()
         .anyMatch(member -> member.userId == userId && member.permits(type, site));
+  }
+
+  boolean permitsHarborCast(long userId, String site, Target target) {
+    return harborMembers.values().stream()
+        .anyMatch(member -> member.userId == userId && member.permitsCast(site, target));
   }
 
   /** 이동 반영. 유효하지 않거나 너무 잦은 메시지면 false (무시). */
@@ -606,6 +612,15 @@ public class WorldLobby {
       }
     }
     return moved;
+  }
+
+  boolean validFishingFxTarget(ChannelKey key, String id, Target target) {
+    var channel = channels.get(key);
+    var player = channel == null ? null : channel.players.get(id);
+    return player != null
+        && (HarborLocations.validStreamTarget(player, target)
+            || HarborLocations.validSeaTarget(
+                player, player.z() < -15 ? "north" : "front", target));
   }
 
   Optional<ChannelKey> fishingChannel(String id) {

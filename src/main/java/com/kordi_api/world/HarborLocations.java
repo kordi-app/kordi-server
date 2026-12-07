@@ -1,5 +1,6 @@
 package com.kordi_api.world;
 
+import com.kordi_api.harbor.HarborLedger.Target;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -20,6 +21,10 @@ public final class HarborLocations {
 
   public boolean permits(Long userId, String type, String site) {
     return userId != null && type != null && lobby.permitsHarbor(userId, type, site);
+  }
+
+  public boolean permitsCast(Long userId, String site, Target target) {
+    return userId != null && lobby.permitsHarborCast(userId, site, target);
   }
 
   // Grand Hall rounded coastline: engine/water.ts SEA. The server tolerates rounding to two
@@ -53,16 +58,56 @@ public final class HarborLocations {
   }
 
   private static boolean facingSea(WorldPlayer p, String site) {
+    double targetX = p.x() + 4.6 * Math.sin(p.h()), targetZ = p.z() + 4.6 * Math.cos(p.h());
+    return validSeaTarget(p, site, new Target(targetX, targetZ));
+  }
+
+  static boolean validSeaTarget(WorldPlayer p, String site, Target target) {
     if (p.y() < -0.15 || p.y() > 0.3 || !Objects.equals(p.z() < -15 ? "north" : "front", site))
       return false;
     double shore = shoreDistance(p.x(), p.z());
     if (shore < -5.15 || (shore > 0.1 && !deck(p.x(), p.z()))) return false;
-    double targetX = p.x() + 4.6 * Math.sin(p.h()), targetZ = p.z() + 4.6 * Math.cos(p.h());
+    double targetX = target.x(), targetZ = target.z();
+    double distance = Math.hypot(targetX - p.x(), targetZ - p.z());
+    if (!Double.isFinite(distance) || distance < 0.8 || distance > 9.65) return false;
     double beyond = shoreDistance(targetX, targetZ);
     return beyond >= 0.12
         && beyond >= shore - 0.22
         && !deck(targetX, targetZ)
         && (deck(p.x(), p.z()) || !deck((p.x() + targetX) / 2, (p.z() + targetZ) / 2));
+  }
+
+  private static double streamCenter(double z) {
+    return 49 + 4.1 * Math.sin(z * .12) + 1.7 * (Math.cos(z * .219) - 1) + 1.6 * Math.sin(z * .065);
+  }
+
+  private static double streamWidth(double z) {
+    return 3 + .54 * Math.sin(z * .19) + .35 * (1 - Math.cos(z * .33)) + .18 * Math.sin(z * .61);
+  }
+
+  static boolean nearStream(WorldPlayer p) {
+    if (p.y() < -.2 || p.y() > .8 || Math.abs(p.z()) > 14.6) return false;
+    double cross = Math.abs(p.x() - streamCenter(p.z())), width = streamWidth(p.z());
+    return cross <= width + 3.6 && (Math.abs(p.z()) <= 2.2 || cross >= width - .55);
+  }
+
+  static boolean validStreamTarget(WorldPlayer p, Target target) {
+    double distance = Math.hypot(target.x() - p.x(), target.z() - p.z());
+    double z = target.z(), x = target.x();
+    if (!nearStream(p)
+        || !Double.isFinite(distance)
+        || distance < .8
+        || distance > 9.65
+        || Math.abs(z) < 2.15
+        || Math.abs(z) > 19) return false;
+    double row = Math.floor(z * 2) / 2, t = (z - row) * 2;
+    double center = streamCenter(row) + (streamCenter(row + .5) - streamCenter(row)) * t;
+    double width = streamWidth(row) + (streamWidth(row + .5) - streamWidth(row)) * t;
+    if (Math.abs(x - center) > width - .27) return false;
+    return Math.hypot(x - (streamCenter(-9) - .8), z + 9) >= .85
+        && Math.hypot(x - (streamCenter(-17.5) + 1.1), z + 17.5) >= .72
+        && Math.hypot(x - (streamCenter(9.5) + 1.2), z - 9.5) >= .8
+        && Math.hypot(x - (streamCenter(18) - .7), z - 18) >= .7;
   }
 
   static final long COURIER_RESUME_MS = 5 * 60_000L;
@@ -224,6 +269,14 @@ public final class HarborLocations {
     synchronized void observe(WorldPlayer p, long now) {
       player = p;
       if (courier != null) courier.observe(seat, p, now);
+    }
+
+    synchronized boolean permitsCast(String site, Target target) {
+      return player != null
+          && region.equals("hall")
+          && ("stream".equals(site)
+              ? validStreamTarget(player, target)
+              : validSeaTarget(player, site, target));
     }
 
     synchronized boolean permits(String type, String site) {
