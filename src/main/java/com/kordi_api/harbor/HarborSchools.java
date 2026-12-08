@@ -83,4 +83,12 @@ final class HarborSchools {
     var coords = key.split(":", 2);
     return species(site, Integer.parseInt(coords[0]), Integer.parseInt(coords[1]), school);
   }
+
+  static HarborCatalog.Fish baitSpecies(String site, Point target, long school) {
+    return species(
+        site,
+        (int) Math.floor(target.x() / 4) + 7919,
+        (int) Math.floor(target.z() / 4) + 104729,
+        school);
+  }
 }

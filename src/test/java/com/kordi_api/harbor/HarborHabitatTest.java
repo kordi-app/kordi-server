@@ -66,6 +66,22 @@ class HarborHabitatTest {
   }
 
   @Test
+  void baitVisitorUsesTheSpeciesItsSilhouetteRepresents() {
+    var ledger = new HarborLedger();
+    long at = Instant.parse("2026-12-08T03:00:00Z").toEpochMilli();
+    var target = new Point(52, 3);
+    ledger.bait = 1;
+    ledger.shy.put("12:1", at + 1000);
+    var cast = new HarborLedger.Action("cast", "stream", LINE, null, null, target, true, true);
+    assertThat(ledger.apply(cast, at, random).type()).isEqualTo("cast");
+    assertThat(ledger.cast.shadow()).isNull();
+    assertThat(ledger.cast.lure()).isEqualTo(target);
+    var expected = HarborSchools.baitSpecies("stream", target, at).id();
+    var reel = new HarborLedger.Action("reel", "stream", LINE, null, null);
+    assertThat(ledger.apply(reel, ledger.cast.bite(), random).fish()).isEqualTo(expected);
+  }
+
+  @Test
   void drawsFromTheCastTimeAndDoesNotForgetAFishWhenItsLastCopyIsGone() {
     var day = Instant.parse("2026-12-08T03:00:00Z").toEpochMilli();
     var night = Instant.parse("2026-12-08T15:00:00Z").toEpochMilli();

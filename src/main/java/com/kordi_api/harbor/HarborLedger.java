@@ -230,9 +230,10 @@ public class HarborLedger {
 
   private static HarborCatalog.Fish catchFish(Cast cast, RandomGenerator random) {
     if (cast.school() != null) {
-      return cast.shadow() != null
-          ? HarborSchools.species(cast.site(), cast.shadow(), cast.school())
-          : HarborCatalog.seasonalAt(cast.site(), random.nextDouble(), cast.school());
+      if (cast.shadow() != null)
+        return HarborSchools.species(cast.site(), cast.shadow(), cast.school());
+      if (cast.lure() != null && cast.target() != null)
+        return HarborSchools.baitSpecies(cast.site(), cast.target(), cast.school());
     }
     if (Boolean.TRUE.equals(cast.hunt()) && cast.started() != null)
       return HarborCatalog.seasonalAt(cast.site(), random.nextDouble(), cast.started());
