@@ -2,8 +2,9 @@ package com.kordi_api.harbor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.kordi_api.world.HarborLocations;
+import com.kordi_api.world.HallFishingWater.Point;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
@@ -14,10 +15,10 @@ class HarborHabitatTest {
   @Test
   void openWaterCanBeEmptyButBaitAttractsAFishWithoutTrustingTheClient() {
     var ledger = new HarborLedger();
-    var empty = new HarborLedger.Target(52, 3);
-    assertThat(HarborLocations.fishLure("stream", empty)).isNull();
-    assertThat(HarborLocations.fishLure("stream", new HarborLedger.Target(51, 5)))
-        .isEqualTo(new HarborLedger.Target(49.81470588235294, 5.264117647058823));
+    var empty = new Point(52, 3);
+    assertThat(HarborSchools.find("stream", empty, false, Map.of(), 0)).isNull();
+    assertThat(HarborSchools.find("stream", new Point(51, 5), false, Map.of(), 0).point())
+        .isEqualTo(new Point(49.81470588235294, 5.264117647058823));
     assertThat(
             ledger
                 .apply(
@@ -43,15 +44,33 @@ class HarborHabitatTest {
                 .type())
         .isEqualTo("cast");
     assertThat(ledger.bait).isEqualTo(2);
-    assertThat(ledger.cast.lure()).isEqualTo(empty);
+    assertThat(ledger.cast.shadow()).isEqualTo("12:1");
+    assertThat(ledger.cast.lure()).isEqualTo(HarborSchools.cell(12, 1).point());
+  }
+
+  @Test
+  void aTerritoryYieldsTheSameSpeciesUntilItSwimsAway() {
+    var ledger = new HarborLedger();
+    var at = Instant.parse("2026-12-08T03:00:00Z").toEpochMilli();
+    var location = new Point(51, 5);
+    var cast = new HarborLedger.Action("cast", "stream", LINE, null, null, location, true, false);
+    assertThat(ledger.apply(cast, at, random).type()).isEqualTo("cast");
+    assertThat(ledger.cast.shadow()).isEqualTo("12:1");
+    long bite = ledger.cast.bite();
+    var reel = new HarborLedger.Action("reel", "stream", LINE, null, null);
+    assertThat(ledger.apply(reel, bite, random).fish()).isEqualTo("minnow");
+    assertThat(ledger.shy).containsEntry("12:1", bite + HarborSchools.COOLDOWN);
+    assertThat(ledger.apply(cast, bite + 1, random).type()).isEqualTo("dry");
+    assertThat(ledger.apply(cast, bite + HarborSchools.COOLDOWN, random).type()).isEqualTo("cast");
+    assertThat(ledger.cast.shadow()).isEqualTo("12:1");
   }
 
   @Test
   void drawsFromTheCastTimeAndDoesNotForgetAFishWhenItsLastCopyIsGone() {
     var day = Instant.parse("2026-12-08T03:00:00Z").toEpochMilli();
     var night = Instant.parse("2026-12-08T15:00:00Z").toEpochMilli();
-    assertThat(HarborCatalog.seasonalCatchAt("stream", .999, day).id()).isEqualTo("trout");
-    assertThat(HarborCatalog.seasonalCatchAt("stream", .999, night).id()).isEqualTo("crayfish");
+    assertThat(HarborCatalog.seasonalAt("stream", .999, day).id()).isEqualTo("trout");
+    assertThat(HarborCatalog.seasonalAt("stream", .999, night).id()).isEqualTo("crayfish");
     var ledger = new HarborLedger();
     ledger.basket.put("minnow", 4);
     ledger.apply(new HarborLedger.Action("donateFish", null, null, "minnow", null), 0, random);

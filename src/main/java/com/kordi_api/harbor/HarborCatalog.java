@@ -3,6 +3,7 @@ package com.kordi_api.harbor;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.*;
+import java.util.function.ToDoubleFunction;
 
 public final class HarborCatalog {
   private HarborCatalog() {}
@@ -37,6 +38,13 @@ public final class HarborCatalog {
           new Fish("blueTang", 18));
   private static final List<Fish> STREAM =
       List.of(new Fish("minnow", 5), new Fish("trout", 14), new Fish("crayfish", 19));
+  private static final List<Fish> SPECIES =
+      java.util.stream.Stream.of(NORTH, FRONT, STREAM).flatMap(List::stream).toList();
+  private static final Set<String> DAY =
+      Set.of("wrasse", "amberjack", "clownfish", "butterflyfish", "flyingfish", "blueTang");
+  private static final Set<String> NIGHT =
+      Set.of("wolffish", "dogfish", "monkfish", "lionfish", "needlefish", "crayfish");
+  private static final Set<String> COOL = Set.of("smelt", "cod", "halibut", "herring", "trout");
   private static final Map<String, Piece> PIECES = new HashMap<>();
 
   static {
@@ -83,52 +91,37 @@ public final class HarborCatalog {
     return "north".equals(site) ? NORTH : "stream".equals(site) ? STREAM : FRONT;
   }
 
-  private static final Set<String> DAY =
-      Set.of("wrasse", "amberjack", "clownfish", "butterflyfish", "flyingfish", "blueTang");
-  private static final Set<String> NIGHT =
-      Set.of("wolffish", "dogfish", "monkfish", "lionfish", "needlefish", "crayfish");
-  private static final Set<String> COOL = Set.of("smelt", "cod", "halibut", "herring", "trout");
-
   static boolean species(String id) {
-    return id != null
-        && java.util.stream.Stream.of(NORTH, FRONT, STREAM)
-            .flatMap(List::stream)
-            .anyMatch(fish -> fish.id.equals(id));
+    return SPECIES.stream().anyMatch(f -> f.id.equals(id));
   }
 
-  static Fish seasonalCatchAt(String site, double roll, long now) {
-    var local = Instant.ofEpochMilli(now).atOffset(ZoneOffset.ofHours(9));
-    boolean day = local.getHour() >= 6 && local.getHour() < 19;
-    boolean cool = local.getMonthValue() >= 10 || local.getMonthValue() <= 3;
+  static Fish catchAt(String site, double roll) {
+    return draw(table(site), roll, f -> Math.pow(.9, f.price));
+  }
+
+  static Fish seasonalAt(String site, double roll, long at) {
+    var date = Instant.ofEpochMilli(at).atOffset(ZoneOffset.ofHours(9));
+    boolean day = date.getHour() >= 6 && date.getHour() < 19;
+    boolean cool = date.getMonthValue() >= 10 || date.getMonthValue() <= 3;
     var available =
         table(site).stream()
             .filter(f -> day ? !NIGHT.contains(f.id) : !DAY.contains(f.id))
             .toList();
-    java.util.function.ToDoubleFunction<Fish> weight =
-        f -> Math.pow(.9, f.price) * (cool == COOL.contains(f.id) ? 1.2 : 1);
-    double ticket = roll * available.stream().mapToDouble(weight).sum();
-    for (var fish : available) {
-      ticket -= weight.applyAsDouble(fish);
-      if (ticket < 0) return fish;
-    }
-    return available.getLast();
+    return draw(
+        available, roll, f -> Math.pow(.9, f.price) * (cool == COOL.contains(f.id) ? 1.2 : 1));
   }
 
-  static Fish catchAt(String site, double roll) {
-    List<Fish> table = table(site);
-    double total = table.stream().mapToDouble(f -> Math.pow(.9, f.price)).sum();
+  private static Fish draw(List<Fish> table, double roll, ToDoubleFunction<Fish> weight) {
+    double total = table.stream().mapToDouble(weight).sum();
     double ticket = total * roll;
     for (var fish : table) {
-      ticket -= Math.pow(.9, fish.price);
+      ticket -= weight.applyAsDouble(fish);
       if (ticket < 0) return fish;
     }
     return table.getLast();
   }
 
   static long value(Map<String, Integer> basket) {
-    return java.util.stream.Stream.of(NORTH, FRONT, STREAM)
-        .flatMap(List::stream)
-        .mapToLong(f -> (long) basket.getOrDefault(f.id, 0) * f.price)
-        .sum();
+    return SPECIES.stream().mapToLong(f -> (long) basket.getOrDefault(f.id, 0) * f.price).sum();
   }
 }

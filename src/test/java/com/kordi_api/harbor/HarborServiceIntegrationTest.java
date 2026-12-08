@@ -8,7 +8,9 @@ import com.kordi_api.support.MutableClock;
 import com.kordi_api.user.entity.OAuthProvider;
 import com.kordi_api.user.entity.User;
 import com.kordi_api.user.repository.UserRepository;
+import com.kordi_api.world.HallFishingWater.Point;
 import com.kordi_api.world.HarborLocations;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.*;
@@ -38,6 +40,35 @@ class HarborServiceIntegrationTest {
 
   HarborLedger.Action act(String type, String site, String id, String item, String slot) {
     return new HarborLedger.Action(type, site, id, item, slot);
+  }
+
+  @Test
+  void targetedCatchAndAquariumDonationSurviveAnAccountReloadWithoutPayingTwice() {
+    long user = player();
+    var point = new Point(-2.5, 55.3);
+    when(locations.permits(user, "cast", "front", point)).thenReturn(true);
+    clock.set(Instant.parse("2026-12-08T03:00:00Z").toEpochMilli());
+    var id = UUID.randomUUID().toString();
+    var cast =
+        harbor
+            .change(
+                user, new HarborLedger.Action("cast", "front", id, null, null, point, true, false))
+            .ledger()
+            .cast;
+    assertThat(cast.shadow()).isEqualTo("-1:13");
+    assertThat(cast.target()).isEqualTo(point);
+    clock.set(cast.bite());
+    var result = harbor.change(user, act("reel", "front", id, null, null));
+    assertThat(result.receipt().fish()).isEqualTo("seahorse");
+    assertThat(result.ledger().shy).containsKey(cast.shadow());
+    var donate = act("donateFish", null, null, "seahorse", null);
+    assertThat(harbor.change(user, donate).receipt().type()).isEqualTo("donatedFish");
+    assertThat(harbor.change(user, donate).receipt().type()).isEqualTo("owned");
+    var reopened = harbor.get(user).ledger();
+    assertThat(reopened.donated).containsExactly("seahorse");
+    assertThat(reopened.basket).containsEntry("seahorse", 0);
+    assertThat(reopened.discovered).containsEntry("seahorse", 1);
+    assertThat(harbor.get(player()).ledger().donated).isEmpty();
   }
 
   @Test

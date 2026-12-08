@@ -8,6 +8,7 @@ import com.kordi_api.harbor.HarborAccount;
 import com.kordi_api.harbor.HarborAccounts;
 import com.kordi_api.harbor.HarborLedger;
 import com.kordi_api.harbor.HarborService;
+import com.kordi_api.world.HallFishingWater.Point;
 import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
@@ -32,18 +33,18 @@ class HarborLocationsTest {
     String id = seat("hall");
     lobby.associateHarborMember(id, 5);
     stand(id, 49, .5, 0, 0);
-    assertThat(harbor.permitsCast(5L, "stream", new HarborLedger.Target(51, 4))).isTrue();
-    assertThat(harbor.permitsCast(5L, "stream", new HarborLedger.Target(49, 1))).isFalse();
-    assertThat(harbor.permitsCast(5L, "stream", new HarborLedger.Target(46, 4))).isFalse();
+    assertThat(harbor.permits(5L, "cast", "stream", new Point(51, 4))).isTrue();
+    assertThat(harbor.permits(5L, "cast", "stream", new Point(49, 1))).isFalse();
+    assertThat(harbor.permits(5L, "cast", "stream", new Point(46, 4))).isFalse();
     assertThat(harbor.permits(5L, "cast", "stream")).isFalse();
     stand(id, 56.5, 0, 8, 0);
-    assertThat(harbor.permitsCast(5L, "stream", new HarborLedger.Target(52.32, 9.5))).isFalse();
-    assertThat(harbor.permitsCast(5L, "stream", new HarborLedger.Target(51.4, 11))).isTrue();
+    assertThat(harbor.permits(5L, "cast", "stream", new Point(52.32, 9.5))).isFalse();
+    assertThat(harbor.permits(5L, "cast", "stream", new Point(51.4, 11))).isTrue();
 
     stand(id, -2.5, .067, 52, 0);
-    assertThat(harbor.permitsCast(5L, "front", new HarborLedger.Target(1, 56))).isTrue();
-    assertThat(harbor.permitsCast(5L, "front", new HarborLedger.Target(0, 51))).isFalse();
-    assertThat(harbor.permitsCast(5L, "front", new HarborLedger.Target(1, 64))).isFalse();
+    assertThat(harbor.permits(5L, "cast", "front", new Point(1, 56))).isTrue();
+    assertThat(harbor.permits(5L, "cast", "front", new Point(0, 51))).isFalse();
+    assertThat(harbor.permits(5L, "cast", "front", new Point(1, 64))).isFalse();
   }
 
   @Test

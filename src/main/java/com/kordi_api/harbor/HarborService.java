@@ -33,7 +33,9 @@ public class HarborService {
   @Transactional(readOnly = true)
   public HarborLedger.Change get(Long userId) {
     long receivedAt = clock.millis();
-    return new HarborLedger.Change(read(userId), null, clock.millis(), receivedAt);
+    var ledger = read(userId);
+    ledger.rememberDiscoveries();
+    return new HarborLedger.Change(ledger, null, clock.millis(), receivedAt);
   }
 
   @Transactional(readOnly = true)
@@ -44,11 +46,11 @@ public class HarborService {
   @Transactional
   public HarborLedger.Change change(Long userId, HarborLedger.Action action) {
     long receivedAt = clock.millis();
-    if (Set.of("cast", "sell", "upgrade", "buyFashion", "dispatchBonus", "buyBait", "startTourney")
+    if (Set.of("cast", "sell", "upgrade", "buyBait", "buyFashion", "dispatchBonus", "startTourney")
             .contains(action.type())
-        && !(action.target() != null && "cast".equals(action.type())
-            ? locations.permitsCast(userId, action.site(), action.target())
-            : locations.permits(userId, action.type(), action.site())))
+        && !(action.target() == null
+            ? locations.permits(userId, action.type(), action.site())
+            : locations.permits(userId, action.type(), action.site(), action.target())))
       throw new CoreException(CoreExceptionCode.FORBIDDEN);
     accounts.createIfMissing(userId, json.writeValueAsString(new HarborLedger()));
     var account = accounts.forUpdate(userId).orElseThrow();

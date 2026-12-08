@@ -4,7 +4,6 @@ import com.kordi_api.character.entity.CharacterCatalog;
 import com.kordi_api.character.service.AppearanceChanged;
 import com.kordi_api.character.service.CharacterService;
 import com.kordi_api.harbor.HarborCatalog;
-import com.kordi_api.harbor.HarborLedger.Target;
 import com.kordi_api.harbor.HarborLookChanged;
 import com.kordi_api.harbor.HarborService;
 import com.kordi_api.user.entity.User;
@@ -234,17 +233,20 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
         int window = node.path("window").asInt(-1);
         var channel = lobby.fishingChannel(id);
         if (channel.isPresent()) {
-          Target target = null;
-          if ("cast".equals(phase) && node.has("target")) {
-            var point = node.path("target");
-            if (!point.path("x").isNumber() || !point.path("z").isNumber()) return;
-            target = new Target(point.path("x").asDouble(), point.path("z").asDouble());
-            if (!lobby.validFishingFxTarget(channel.get(), id, target)) return;
+          HallFishingWater.Point target = null;
+          var landing = node.path("target");
+          if ("cast".equals(phase)
+              && landing.path("x").isNumber()
+              && landing.path("z").isNumber()) {
+            var point =
+                new HallFishingWater.Point(
+                    landing.path("x").asDouble(), landing.path("z").asDouble());
+            if (lobby.fishingTarget(id, point)) target = point;
           }
           var fx =
               (WorldFishingFx)
                   session.getAttributes().computeIfAbsent("fishFx", key -> new WorldFishingFx());
-          if (fx.allow(phase, wait, window, target, now())) {
+          if (fx.allow(phase, wait, window, now(), target)) {
             var packet =
                 new HashMap<String, Object>(Map.of("t", "fishFx", "id", id, "phase", phase));
             if ("cast".equals(phase)) {
