@@ -38,18 +38,21 @@ final class HarborSchools {
   static Shadow find(String site, Point target, boolean bait, Map<String, Long> shy, long now) {
     if (!HallFishingWater.water(site, target)) return null;
     double radius = bait ? 3.35 : 2.55;
+    boolean ocean = !"stream".equals(site);
+    double search = radius + (ocean ? 1.56 : 0);
     Shadow nearest = null;
     double best = radius;
-    for (int x = (int) Math.floor((target.x() - radius) / 4);
-        x <= Math.floor((target.x() + radius) / 4);
+    for (int x = (int) Math.floor((target.x() - search) / 4);
+        x <= Math.floor((target.x() + search) / 4);
         x++) {
-      for (int z = (int) Math.floor((target.z() - radius) / 4);
-          z <= Math.floor((target.z() + radius) / 4);
+      for (int z = (int) Math.floor((target.z() - search) / 4);
+          z <= Math.floor((target.z() + search) / 4);
           z++) {
         var s = cell(x, z);
         if (s == null
             || shy.getOrDefault(s.key(), Long.MIN_VALUE) > now
             || !HallFishingWater.water(site, s.point)) continue;
+        if (ocean) s = oceanPose(site, s, now);
         double dx = target.x() - s.point.x(), dz = target.z() - s.point.z();
         double reach = Math.hypot(dx, dz);
         double forward = dx * Math.sin(s.facing) + dz * Math.cos(s.facing);
@@ -62,6 +65,34 @@ final class HarborSchools {
       }
     }
     return nearest;
+  }
+
+  /** Deterministic counterpart to fishing-water.ts's open-water path. */
+  private static Shadow oceanPose(String site, Shadow home, long now) {
+    int seed = mix(home.x * 0x632be5ab ^ home.z * 0x9e3779b1);
+    double w = Math.floorMod(now, 192_000L) / 192_000.0 * Math.PI * 2;
+    double start = ((seed >>> 8) & 255) / 255.0 * Math.PI * 2;
+    int du = 8 + (seed & 7), dv = 13 + ((seed >>> 4) & 3), dt = 10 + ((seed >>> 18) & 7);
+    double u = w * du + start, v = w * dv + start * 1.7, t = w * dt - start;
+    double along = .94 * Math.sin(u) + .28 * Math.sin(v);
+    double across = .76 * Math.sin(t) + .20 * Math.cos(v);
+    double s = Math.sin(home.facing), c = Math.cos(home.facing);
+    double dx = s * along + c * across, dz = c * along - s * across;
+    Point point = new Point(home.point.x() + dx, home.point.z() + dz);
+    if (!HallFishingWater.water(site, point)) {
+      double lo = 0, hi = 1;
+      for (int i = 0; i < 5; i++) {
+        double p = (lo + hi) * .5;
+        var candidate = new Point(home.point.x() + dx * p, home.point.z() + dz * p);
+        if (HallFishingWater.water(site, candidate)) lo = p;
+        else hi = p;
+      }
+      point = new Point(home.point.x() + dx * lo, home.point.z() + dz * lo);
+    }
+    double forward = .94 * du * Math.cos(u) + .28 * dv * Math.cos(v);
+    double sideways = .76 * dt * Math.cos(t) - .20 * dv * Math.sin(v);
+    return new Shadow(
+        home.x, home.z, point, Math.atan2(s * forward + c * sideways, c * forward - s * sideways));
   }
 
   static long schoolTime(long at) {

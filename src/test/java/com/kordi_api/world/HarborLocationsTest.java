@@ -23,6 +23,15 @@ class HarborLocationsTest {
     return lobby.join(region, "visitor").orElseThrow().player().id();
   }
 
+  @Test
+  void doesNotAuthorizeTheReefButAllowsAdjacentSeaWater() {
+    String id = seat("hall");
+    lobby.associateHarborMember(id, 5);
+    stand(id, 15.1, 0, 48.25, 0);
+    assertThat(harbor.permits(5L, "cast", "front", new Point(15.1, 52.85))).isFalse();
+    assertThat(harbor.permits(5L, "cast", "front", new Point(12.5, 54.8))).isTrue();
+  }
+
   private void stand(String id, double x, double y, double z, double heading) {
     clock += 100;
     assertThat(lobby.move(id, new WorldMove(x, y, z, heading, null, null), clock)).isTrue();

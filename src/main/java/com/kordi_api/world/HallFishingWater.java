@@ -65,9 +65,26 @@ public final class HallFishingWater {
     {sectionAtRow(9.5).x + 1.2, 9.5, .80}, {sectionAtRow(18).x - .7, 18, .70}
   };
 
+  // The two solid cores match engine/hall-reefs.ts. The browser also checks
+  // the rendered outline and decorative rocks along its individual aim ray.
+  private static final double[][] REEFS = {
+    {-21.9, 52.25, 2.7, 1.25, .23}, {15.1, 52.85, 2.45, 1.27, -.46}
+  };
+
+  private static boolean onReef(Point point) {
+    for (var reef : REEFS) {
+      double dx = point.x() - reef[0], dz = point.z() - reef[1];
+      double cos = Math.cos(reef[4]), sin = Math.sin(reef[4]);
+      double x = (dx * cos - dz * sin) / reef[2], z = (dx * sin + dz * cos) / reef[3];
+      if (x * x + z * z <= 1) return true;
+    }
+    return false;
+  }
+
   public static boolean water(String site, Point p) {
     if (p == null || !p.finite()) return false;
-    if (!"stream".equals(site)) return shoreDistance(p.x, p.z) >= .55 && !deck(p.x, p.z);
+    if (!"stream".equals(site))
+      return shoreDistance(p.x, p.z) >= .55 && !deck(p.x, p.z) && !onReef(p);
     if (Math.abs(p.z) < 2.15 || Math.abs(p.z) > 19) return false;
     var bank = section(p.z);
     if (Math.abs(p.x - bank.x) > bank.half - .28) return false;
@@ -100,6 +117,7 @@ public final class HallFishingWater {
     return beyond >= (target == null ? .12 : .55)
         && beyond >= shore - .22
         && !deck(point.x, point.z)
+        && !onReef(point)
         && (deck(p.x(), p.z()) || !deck((p.x() + point.x) / 2, (p.z() + point.z) / 2));
   }
 

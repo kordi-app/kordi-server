@@ -45,7 +45,8 @@ class HarborServiceIntegrationTest {
   @Test
   void targetedCatchAndAquariumDonationSurviveAnAccountReloadWithoutPayingTwice() {
     long user = player();
-    var point = new Point(-2.5, 55.3);
+    // In front of territory -1:13 at the fixed school time below.
+    var point = new Point(-.838, 53.733);
     when(locations.permits(user, "cast", "front", point)).thenReturn(true);
     clock.set(Instant.parse("2026-12-08T03:00:00Z").toEpochMilli());
     var id = UUID.randomUUID().toString();
@@ -57,6 +58,8 @@ class HarborServiceIntegrationTest {
             .cast;
     assertThat(cast.shadow()).isEqualTo("-1:13");
     assertThat(cast.target()).isEqualTo(point);
+    assertThat(cast.lure().x()).isCloseTo(-.8057696304118014, within(.000001));
+    assertThat(cast.lure().z()).isCloseTo(53.95102413130194, within(.000001));
     clock.set(cast.bite());
     var result = harbor.change(user, act("reel", "front", id, null, null));
     assertThat(result.receipt().fish()).isEqualTo("seahorse");
