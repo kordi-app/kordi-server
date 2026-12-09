@@ -20,10 +20,18 @@ public class AdminPlayerController {
     return ApiResponse.success(players.session(actorId));
   }
 
+  @GetMapping("/dashboard")
+  public ApiResponse<AdminPlayerService.Dashboard> dashboard(@LoginUser Long actorId) {
+    return ApiResponse.success(players.dashboard(actorId));
+  }
+
   @GetMapping("/players")
   public ApiResponse<AdminPlayerService.PlayerSearch> search(
-      @LoginUser Long actorId, @RequestParam String name) {
-    return ApiResponse.success(players.search(actorId, name));
+      @LoginUser Long actorId,
+      @RequestParam(required = false) String name,
+      @RequestParam(required = false) Long cursor,
+      @RequestParam(defaultValue = "RECENT") AdminPlayerService.PlayerOrder order) {
+    return ApiResponse.success(players.browse(actorId, name, cursor, order));
   }
 
   @GetMapping("/players/{playerId}")

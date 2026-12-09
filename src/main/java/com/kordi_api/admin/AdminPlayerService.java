@@ -9,12 +9,16 @@ import com.kordi_api.user.entity.User;
 import com.kordi_api.user.entity.UserRole;
 import com.kordi_api.user.repository.UserRepository;
 import jakarta.annotation.Nullable;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,33 +27,69 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class AdminPlayerService {
   private static final int LIMIT = 20;
+  private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
   private final UserRepository users;
   private final HarborService harbor;
   private final CharacterService characters;
+  private final Clock clock;
 
   public Operator session(Long actorId) {
     requireRoot(actorId);
     return new Operator(actorId.toString(), "루트 관리자");
   }
 
-  public PlayerSearch search(Long actorId, String name) {
+  public Dashboard dashboard(Long actorId) {
+    var operator = session(actorId);
+    var asOf = clock.instant();
+    var today = LocalDate.ofInstant(asOf, SEOUL);
+    var counts =
+        users.countForAdmin(
+            today.atStartOfDay(SEOUL).toInstant(),
+            today.minusDays(6).atStartOfDay(SEOUL).toInstant(),
+            asOf);
+    var overview =
+        new Overview(
+            counts.getTotalPlayers(),
+            counts.getJoinedToday(),
+            counts.getJoinedLastSevenDays(),
+            asOf);
+    return new Dashboard(operator, overview, page(null, null, PlayerOrder.RECENT));
+  }
+
+  public PlayerSearch browse(
+      Long actorId, @Nullable String name, @Nullable Long cursor, PlayerOrder order) {
     requireRoot(actorId);
-    String term = name.strip();
-    if (term.isEmpty() || term.length() > 100) {
+    var term = name == null ? "" : name.strip();
+    if (term.length() > 100 || (cursor != null && cursor <= 0)) {
       throw new CoreException(CoreExceptionCode.INVALID_REQUEST);
     }
     if (term.startsWith("#")) {
       long id;
       try {
+        if (cursor != null || !term.matches("#[1-9]\\d{0,18}")) throw new NumberFormatException();
         id = Long.parseLong(term.substring(1));
-        if (id <= 0) throw new NumberFormatException();
       } catch (NumberFormatException invalidId) {
         throw new CoreException(CoreExceptionCode.INVALID_REQUEST);
       }
       return new PlayerSearch(users.findById(id).map(Player::from).stream().toList(), false);
     }
+    return page(term.isEmpty() ? null : term, cursor, order);
+  }
+
+  private PlayerSearch page(@Nullable String prefix, @Nullable Long cursor, PlayerOrder order) {
+    // Escape LIKE metacharacters so search always means a literal nickname prefix.
+    var pattern =
+        prefix == null
+            ? null
+            : prefix.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
+    var oldest = order == PlayerOrder.OLDEST;
+    var sort = Sort.by(oldest ? Sort.Direction.ASC : Sort.Direction.DESC, "id");
     var matches =
-        users.findByNicknameStartingWithOrderByNicknameAsc(term, PageRequest.of(0, LIMIT + 1));
+        users.findAdminPage(
+            pattern,
+            oldest ? cursor : null,
+            oldest ? null : cursor,
+            PageRequest.of(0, LIMIT + 1, sort));
     return new PlayerSearch(
         matches.stream().limit(LIMIT).map(Player::from).toList(), matches.size() > LIMIT);
   }
@@ -96,6 +136,16 @@ public class AdminPlayerService {
   }
 
   public record Operator(String id, String nickname) {}
+
+  public record Dashboard(Operator operator, Overview overview, PlayerSearch players) {}
+
+  public record Overview(
+      long totalPlayers, long joinedToday, long joinedLastSevenDays, Instant asOf) {}
+
+  public enum PlayerOrder {
+    RECENT,
+    OLDEST
+  }
 
   public record Player(String id, String nickname, UserRole role, @Nullable Instant createdAt) {
     private static Player from(User user) {
