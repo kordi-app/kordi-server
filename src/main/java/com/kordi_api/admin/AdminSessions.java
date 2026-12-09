@@ -20,9 +20,11 @@ import org.springframework.stereotype.Service;
 /** The only issuer of admin sessions. Regular user tokens and identities are not accepted here. */
 @Service
 public class AdminSessions {
+  public static final String ROOT_AUTHORITY = "ADMIN_SESSION";
   static final int LOGIN_BURST = 8;
   static final Duration LOGIN_REFILL = Duration.ofSeconds(20);
   private static final Duration SESSION_TTL = Duration.ofMinutes(30);
+  private static final String STUDIO_KEY = "studio:";
   private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
   private final SecureRandom random = new SecureRandom();
   private final ExpiringStore<String> sessions;
@@ -38,32 +40,34 @@ public class AdminSessions {
   }
 
   public SessionToken login(String email, String password) {
-    // Rate-limit the one account, not attacker-controlled email strings or proxy addresses.
+    // One bounded bucket, not attacker-controlled email strings or proxy addresses.
     if (!attempts.tryAcquire("root")) throw new CoreException(CoreExceptionCode.TOO_MANY_REQUESTS);
     String normalized = AdminPassword.email(email);
     if (normalized == null || !AdminPassword.valid(password)) throw invalidCredentials();
-    var account = credentials.root().filter(AdminCredentials.Credential::enabled);
+    var account = credentials.findForLogin(normalized).filter(AdminCredentials.Credential::enabled);
     boolean passwordMatches =
         AdminPassword.matches(
             password, account.map(AdminCredentials.Credential::hash).orElse(dummyHash));
-    var root =
-        account
-            .filter(candidate -> passwordMatches && candidate.email().equals(normalized))
-            .orElseThrow(AdminSessions::invalidCredentials);
+    var credential =
+        account.filter(candidate -> passwordMatches).orElseThrow(AdminSessions::invalidCredentials);
 
     byte[] bytes = new byte[32];
     random.nextBytes(bytes);
     String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    sessions.put(digest(token), root.key(), SESSION_TTL);
-    return new SessionToken(token, SESSION_TTL.toSeconds());
+    String key = credential.root() ? credential.key() : STUDIO_KEY + credential.key();
+    sessions.put(digest(token), key, SESSION_TTL);
+    return new SessionToken(token, SESSION_TTL.toSeconds(), credential.root() ? "root" : "studio");
   }
 
-  public Optional<Long> actor(String token) {
+  public Optional<Actor> actor(String token) {
     if (!valid(token)) return Optional.empty();
     return sessions
         .get(digest(token))
-        .filter(credentials::permits)
-        .map(key -> AdminCredentials.ROOT_ID);
+        .flatMap(
+            key ->
+                key.startsWith(STUDIO_KEY)
+                    ? credentials.findActor(key.substring(STUDIO_KEY.length()), false)
+                    : credentials.findActor(key, true));
   }
 
   public void revoke(String token) {
@@ -89,5 +93,7 @@ public class AdminSessions {
     return new CoreException(CoreExceptionCode.INVALID_ADMIN_CREDENTIALS);
   }
 
-  public record SessionToken(String token, long expiresIn) {}
+  public record SessionToken(String token, long expiresIn, String scope) {}
+
+  public record Actor(long id, boolean root) {}
 }

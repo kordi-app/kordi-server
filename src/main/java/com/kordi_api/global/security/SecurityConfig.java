@@ -74,6 +74,10 @@ public class SecurityConfig {
                     .permitAll()
                     .requestMatchers(HttpMethod.POST, "/api/admin/auth/login")
                     .permitAll()
+                    .requestMatchers("/api/admin/studio/**", "/api/admin/auth/logout")
+                    .hasAnyAuthority(
+                        AdminSessionAuthenticationFilter.AUTHORITY,
+                        AdminSessionAuthenticationFilter.STUDIO_AUTHORITY)
                     .requestMatchers("/api/admin", "/api/admin/**")
                     .hasAuthority(AdminSessionAuthenticationFilter.AUTHORITY)
                     .requestMatchers(HttpMethod.GET, "/api/quiz/chords")

@@ -2,6 +2,7 @@ package com.kordi_api.admin;
 
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -13,29 +14,39 @@ class AdminCredentials {
     this.jdbc = jdbc;
   }
 
-  Optional<Credential> root() {
+  Optional<Credential> findForLogin(String email) {
     return jdbc
         .query(
-            "select email, password_hash, credential_key, enabled from admin_credentials where id = ?",
+            """
+            select 0 as priority, password_hash, credential_key, enabled
+            from admin_credentials where id = 1 and cast(email as binary) = cast(? as binary)
+            union all
+            select 1 as priority, password_hash, credential_key, enabled
+            from studio_credentials where email = ?
+            order by priority limit 1
+            """,
             (row, index) ->
                 new Credential(
-                    row.getString("email"),
                     row.getString("password_hash"),
                     row.getString("credential_key"),
-                    row.getBoolean("enabled")),
-            ROOT_ID)
+                    row.getBoolean("enabled"),
+                    row.getInt("priority") == 0),
+            email,
+            email)
         .stream()
         .findFirst();
   }
 
-  boolean permits(String key) {
-    return Boolean.TRUE.equals(
-        jdbc.queryForObject(
-            "select exists(select 1 from admin_credentials where id = ? and enabled = true and credential_key = ?)",
-            Boolean.class,
-            ROOT_ID,
-            key));
+  Optional<AdminSessions.Actor> findActor(String key, boolean root) {
+    RowMapper<AdminSessions.Actor> actor =
+        (row, index) -> new AdminSessions.Actor(row.getLong("id"), root);
+    String query =
+        root
+            ? "select id from admin_credentials where id = 1 and enabled = true and credential_key"
+                  + " = ?"
+            : "select id from studio_credentials where enabled = true and credential_key = ?";
+    return jdbc.query(query, actor, key).stream().findFirst();
   }
 
-  record Credential(String email, String hash, String key, boolean enabled) {}
+  record Credential(String hash, String key, boolean enabled, boolean root) {}
 }

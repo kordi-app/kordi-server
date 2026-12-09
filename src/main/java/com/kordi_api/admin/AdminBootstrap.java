@@ -12,11 +12,17 @@ import java.util.UUID;
 public final class AdminBootstrap {
   private static final String CREATE = "--bootstrap-admin";
   private static final String ROTATE = "--rotate-admin-credentials";
+  private static final String STUDIO_SET = "--set-studio-credentials";
+  private static final String STUDIO_DISABLE = "--disable-studio-account";
 
   private AdminBootstrap() {}
 
   public static boolean requested(String[] args) {
-    return args.length > 0 && (CREATE.equals(args[0]) || ROTATE.equals(args[0]));
+    return args.length > 0
+        && (CREATE.equals(args[0])
+            || ROTATE.equals(args[0])
+            || STUDIO_SET.equals(args[0])
+            || STUDIO_DISABLE.equals(args[0]));
   }
 
   public static int run(String[] args) {
@@ -26,12 +32,31 @@ public final class AdminBootstrap {
           "Run this command from an interactive terminal, without credential arguments.");
       return 1;
     }
-    String email = AdminPassword.email(console.readLine("Root admin email: "));
+    boolean studio = STUDIO_SET.equals(args[0]) || STUDIO_DISABLE.equals(args[0]);
+    String email =
+        AdminPassword.email(
+            console.readLine(studio ? "Studio account email: " : "Root admin email: "));
     if (email == null) {
       console.printf("Enter a valid email address.%n");
       return 1;
     }
-    char[] password = console.readPassword("New root admin password: ");
+    if (STUDIO_DISABLE.equals(args[0])) {
+      try (Connection db = connect();
+          var statement =
+              db.prepareStatement(
+                  "update studio_credentials set enabled = false where email = ?")) {
+        statement.setString(1, email);
+        boolean disabled = statement.executeUpdate() == 1;
+        console.printf(disabled ? "Studio account disabled.%n" : "No matching studio account.%n");
+        return disabled ? 0 : 1;
+      } catch (SQLException | IllegalStateException error) {
+        console.printf("Could not disable account. Check the database connection and migration.%n");
+        return 1;
+      }
+    }
+    char[] password =
+        console.readPassword(
+            studio ? "New studio account password: " : "New root admin password: ");
     char[] confirmation = null;
     try {
       if (password == null || !AdminPassword.valid(CharBuffer.wrap(password))) {
@@ -45,6 +70,14 @@ public final class AdminBootstrap {
         return 1;
       }
       try (Connection db = connect()) {
+        if (studio) {
+          boolean saved = setStudio(db, email, AdminPassword.hash(CharBuffer.wrap(password)));
+          console.printf(
+              saved
+                  ? "Studio credentials saved.%n"
+                  : "Use an email different from the root account.%n");
+          return saved ? 0 : 1;
+        }
         boolean saved =
             write(db, email, AdminPassword.hash(CharBuffer.wrap(password)), ROTATE.equals(args[0]));
         console.printf(
@@ -68,12 +101,38 @@ public final class AdminBootstrap {
     }
   }
 
+  static boolean setStudio(Connection db, String email, String hash) throws SQLException {
+    try (var check =
+        db.prepareStatement(
+            "select 1 from admin_credentials where id = 1 and cast(email as binary) = cast(? as"
+                + " binary)")) {
+      check.setString(1, email);
+      try (var root = check.executeQuery()) {
+        if (root.next()) return false;
+      }
+    }
+    try (var statement =
+        db.prepareStatement(
+            """
+insert into studio_credentials (email, password_hash, credential_key) values (?, ?, ?) as incoming
+on duplicate key update password_hash = incoming.password_hash,
+  credential_key = incoming.credential_key, enabled = true
+""")) {
+      statement.setString(1, email);
+      statement.setString(2, hash);
+      statement.setString(3, UUID.randomUUID().toString());
+      return statement.executeUpdate() > 0;
+    }
+  }
+
   static boolean write(Connection db, String email, String hash, boolean rotate)
       throws SQLException {
     String sql =
         rotate
-            ? "update admin_credentials set email = ?, password_hash = ?, credential_key = ?, enabled = true where id = ?"
-            : "insert into admin_credentials (email, password_hash, credential_key, id) values (?, ?, ?, ?)";
+            ? "update admin_credentials set email = ?, password_hash = ?, credential_key = ?,"
+                  + " enabled = true where id = ?"
+            : "insert into admin_credentials (email, password_hash, credential_key, id) values (?,"
+                  + " ?, ?, ?)";
     try (var statement = db.prepareStatement(sql)) {
       statement.setString(1, email);
       statement.setString(2, hash);

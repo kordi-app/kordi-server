@@ -13,6 +13,9 @@ import com.kordi_api.user.entity.OAuthProvider;
 import com.kordi_api.user.entity.User;
 import com.kordi_api.user.entity.UserRole;
 import com.kordi_api.user.repository.UserRepository;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -43,7 +46,93 @@ class AdminPlayerFlowTest {
   void setup() {
     mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
     jdbc.update("delete from admin_credentials");
+    jdbc.update("delete from studio_credentials");
+    jdbc.update("delete from studio_preview");
     clock.set(clock.millis() + 240_000L);
+  }
+
+  @Test
+  void studioUsesTheAdminLoginButCannotReadPlayerData() throws Exception {
+    seed();
+    String reviewer = "reviewer@example.test";
+    try (var connection = dataSource.getConnection()) {
+      assertThat(AdminBootstrap.setStudio(connection, reviewer, AdminPassword.hash(PASSWORD)))
+          .isTrue();
+    }
+    String route = "/api/admin/studio/preview";
+    var session =
+        mvc.perform(login(reviewer, PASSWORD))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.scope").value("studio"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    String token =
+        "Bearer "
+            + tools.jackson.databind.json.JsonMapper.builder()
+                .build()
+                .readTree(session)
+                .path("data")
+                .path("token")
+                .asText();
+    mvc.perform(get("/api/admin/dashboard").header(HttpHeaders.AUTHORIZATION, token))
+        .andExpect(status().isForbidden());
+    mvc.perform(get("/api/admin/players").header(HttpHeaders.AUTHORIZATION, token))
+        .andExpect(status().isForbidden());
+    mvc.perform(get(route).header(HttpHeaders.AUTHORIZATION, token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.root").value(false));
+    mvc.perform(
+            post(route)
+                .param("file", "test.glb")
+                .contentType("model/gltf-binary")
+                .content(testGlb(",\"images\":[{\"uri\":\"https://example.test/image.png\"}]"))
+                .header(HttpHeaders.AUTHORIZATION, token))
+        .andExpect(status().isBadRequest());
+
+    byte[] glb = testGlb("");
+    mvc.perform(
+            post(route)
+                .param("file", "테스트.glb")
+                .contentType("model/gltf-binary")
+                .content(glb)
+                .header(HttpHeaders.AUTHORIZATION, token))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.file").value("테스트.glb"));
+    var revision =
+        jdbc.queryForObject("select revision from studio_preview where id = 1", String.class);
+    mvc.perform(get(route + "/" + revision)).andExpect(status().isUnauthorized());
+    mvc.perform(
+            get(route + "/" + revision)
+                .header(HttpHeaders.AUTHORIZATION, bearer(user(unique()), UserRole.USER)))
+        .andExpect(status().isForbidden());
+    mvc.perform(get(route).header(HttpHeaders.AUTHORIZATION, adminBearer(PASSWORD)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.root").value(true))
+        .andExpect(jsonPath("$.data.snapshot.revision").value(revision));
+    mvc.perform(get(route + "/" + revision).header(HttpHeaders.AUTHORIZATION, token))
+        .andExpect(status().isOk())
+        .andExpect(content().bytes(glb))
+        .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+
+    jdbc.update("update studio_credentials set enabled = false where email = ?", reviewer);
+    mvc.perform(get(route + "/" + revision).header(HttpHeaders.AUTHORIZATION, token))
+        .andExpect(status().isUnauthorized());
+  }
+
+  private static byte[] testGlb(String trailingFields) {
+    String source = "{\"asset\":{\"version\":\"2.0\"},\"meshes\":[{}]" + trailingFields + "}";
+    byte[] json =
+        (source + " ".repeat((4 - source.length() % 4) % 4)).getBytes(StandardCharsets.US_ASCII);
+    return ByteBuffer.allocate(20 + json.length)
+        .order(ByteOrder.LITTLE_ENDIAN)
+        .putInt(0x46546c67)
+        .putInt(2)
+        .putInt(20 + json.length)
+        .putInt(json.length)
+        .putInt(0x4e4f534a)
+        .put(json)
+        .array();
   }
 
   @Test

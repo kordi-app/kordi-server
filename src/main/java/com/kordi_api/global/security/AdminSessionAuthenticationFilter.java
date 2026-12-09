@@ -17,7 +17,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 @RequiredArgsConstructor
 final class AdminSessionAuthenticationFilter extends OncePerRequestFilter {
-  static final String AUTHORITY = "ADMIN_SESSION";
+  static final String AUTHORITY = AdminSessions.ROOT_AUTHORITY;
+  static final String STUDIO_AUTHORITY = "STUDIO_SESSION";
   private static final String BEARER = "Bearer ";
   private static final PathPatternRequestMatcher ADMIN =
       PathPatternRequestMatcher.withDefaults().matcher("/api/admin/**");
@@ -40,7 +41,11 @@ final class AdminSessionAuthenticationFilter extends OncePerRequestFilter {
               actor -> {
                 var authentication =
                     new UsernamePasswordAuthenticationToken(
-                        actor, null, List.of(new SimpleGrantedAuthority(AUTHORITY)));
+                        actor.id(),
+                        null,
+                        List.of(
+                            new SimpleGrantedAuthority(
+                                actor.root() ? AUTHORITY : STUDIO_AUTHORITY)));
                 SecurityContextHolder.getContext().setAuthentication(authentication);
               });
     }
