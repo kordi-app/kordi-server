@@ -45,6 +45,13 @@ public class AdventureRecordService {
         runService
             .finish(userId, request.runId())
             .orElseThrow(() -> new CoreException(CoreExceptionCode.INVALID_REQUEST));
+    return recordRun(userId, request, durationMs);
+  }
+
+  /**
+   * Persist a completed run using its server-measured duration, never the time spent signing in.
+   */
+  public AdventureResult recordRun(Long userId, AdventureRecordRequest request, long durationMs) {
     if (request.validate(durationMs) == AdventureRecordRequest.Verdict.SUSPICIOUS) {
       // client-claimed count (see AdventureRecordRequest): kept, but leave a trail to review
       log.warn(

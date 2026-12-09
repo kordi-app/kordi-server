@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.kordi_api.adventure.repository.AdventureRecordRepository;
 import com.kordi_api.quiz.QuizRules;
 import com.kordi_api.quiz.entity.Difficulty;
 import com.kordi_api.score.repository.QuizBestScoreRepository;
@@ -66,6 +67,7 @@ class QuizSessionFlowTest {
   @Autowired UserRepository userRepository;
   @Autowired ScoreRepository scoreRepository;
   @Autowired QuizBestScoreRepository bestRepository;
+  @Autowired AdventureRecordRepository adventureRecords;
   @Autowired JsonMapper json;
 
   private MockMvc mvc;
@@ -142,6 +144,89 @@ class QuizSessionFlowTest {
     submit(other, otherSession, fast.subList(0, 3), 400);
 
     assertThat(bestRepository.findByUserIdAndDifficulty(user.getId(), Difficulty.EASY)).isEmpty();
+  }
+
+  @Test
+  void aGuestQuizDoesNotWriteUntilAUserClaimsIt() throws Exception {
+    User user = newUser("guest-quiz");
+    JsonNode session =
+        body(
+            mvc.perform(
+                    post("/api/guest-play/quiz/start")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"difficulty\":\"EASY\"}"))
+                .andExpect(status().isOk())
+                .andReturn());
+    String id = session.get("sessionId").asString();
+    List<Map<String, Object>> answers = new ArrayList<>();
+    answers.add(
+        Map.of(
+            "notes",
+            triad(session.get("questions").get(0).get("notes").asString()),
+            "elapsedMs",
+            2_000));
+    for (int i = 1; i < QuizRules.QUESTIONS_PER_QUIZ; i++) {
+      answers.add(Map.of("notes", List.of(), "elapsedMs", QuizRules.TIME_PER_QUESTION_MS));
+    }
+    clock.set(
+        clock.millis() + QuizRules.COUNTDOWN_MS + 2_000 + 9L * QuizRules.TIME_PER_QUESTION_MS);
+    JsonNode grade =
+        body(
+            mvc.perform(
+                    post("/api/guest-play/quiz/finish")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("id", id, "answers", answers))))
+                .andExpect(status().isOk())
+                .andReturn());
+    assertThat(grade.get("correctCount").asInt()).isEqualTo(1);
+    assertThat(bestRepository.findByUserIdAndDifficulty(user.getId(), Difficulty.EASY)).isEmpty();
+
+    var claim =
+        post("/api/guest-play/quiz/claim")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("id", id)));
+    mvc.perform(claim).andExpect(status().isUnauthorized());
+    JsonNode saved = body(mvc.perform(claim.with(as(user))).andExpect(status().isOk()).andReturn());
+    assertThat(saved.get("totalScore")).isEqualTo(grade.get("totalScore"));
+    assertThat(body(mvc.perform(claim.with(as(user))).andExpect(status().isOk()).andReturn()))
+        .isEqualTo(saved);
+    mvc.perform(claim.with(as(newUser("guest-other")))).andExpect(status().isConflict());
+    assertThat(scoreRepository.findByUserIdOrderByCreatedAtDesc(user.getId(), Limit.of(10)))
+        .hasSize(1);
+  }
+
+  @Test
+  void aGuestAdventureCanReadChordsAndOnlyAMemberCanStoreItsCompletedRun() throws Exception {
+    User user = newUser("guest-run");
+    mvc.perform(get("/api/quiz/chords").param("difficulty", "EASY")).andExpect(status().isOk());
+    String id =
+        body(mvc.perform(post("/api/guest-play/adventure/start"))
+                .andExpect(status().isOk())
+                .andReturn())
+            .get("runId")
+            .asString();
+    clock.set(clock.millis() + 8_000);
+    mvc.perform(
+            post("/api/guest-play/adventure/finish")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(Map.of("id", id, "defeated", 2, "score", 400))))
+        .andExpect(status().isOk());
+    assertThat(adventureRecords.findByUserId(user.getId())).isEmpty();
+
+    var claim =
+        post("/api/guest-play/adventure/claim")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(json.writeValueAsString(Map.of("id", id)));
+    mvc.perform(claim).andExpect(status().isUnauthorized());
+    clock.set(clock.millis() + 60_000);
+    mvc.perform(claim.with(as(user))).andExpect(status().isOk());
+    assertThat(adventureRecords.findByUserId(user.getId()))
+        .get()
+        .satisfies(
+            record -> {
+              assertThat(record.getScore()).isEqualTo(400);
+              assertThat(record.getDurationMs()).isEqualTo(8_000);
+            });
   }
 
   private JsonNode start(User user, Difficulty difficulty) throws Exception {

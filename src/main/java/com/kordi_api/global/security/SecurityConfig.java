@@ -76,6 +76,15 @@ public class SecurityConfig {
                     .permitAll()
                     .requestMatchers("/api/admin", "/api/admin/**")
                     .hasAuthority(AdminSessionAuthenticationFilter.AUTHORITY)
+                    .requestMatchers(HttpMethod.GET, "/api/quiz/chords")
+                    .permitAll()
+                    .requestMatchers(
+                        HttpMethod.POST,
+                        "/api/guest-play/quiz/start",
+                        "/api/guest-play/quiz/finish",
+                        "/api/guest-play/adventure/start",
+                        "/api/guest-play/adventure/finish")
+                    .permitAll()
                     .requestMatchers(publicPaths)
                     .permitAll()
                     .anyRequest()

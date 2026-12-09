@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class AdventureRunService {
 
-  static final Duration MAX_RUN = Duration.ofHours(3);
+  public static final Duration MAX_RUN = Duration.ofHours(3);
 
   private record Run(String id, long startedAt) {}
 

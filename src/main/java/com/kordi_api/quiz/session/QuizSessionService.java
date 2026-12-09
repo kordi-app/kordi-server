@@ -61,45 +61,43 @@ public class QuizSessionService {
         QuizGrader.grade(
             session.chordNames(), request.answers(), sessionStore.elapsedSinceIssue(session));
 
-    QuizRecordResult record;
+    QuizResultResponse response;
     try {
-      record =
-          quizRecordService.record(
-              userId,
-              session.difficulty(),
-              graded.totalScore(),
-              graded.correctCount(),
-              session.chordNames().size());
+      response = recordGraded(userId, session.difficulty(), session.questionIds(), graded);
     } catch (RuntimeException e) {
       if (!(e instanceof CoreException)) {
         sessionStore.restore(session); // a server-side failure: let the player retry the save
       }
       throw e;
     }
-    QuizResultResponse response =
-        new QuizResultResponse(
-            graded.totalScore(),
-            graded.correctCount(),
-            session.chordNames().size(),
-            graded.results(),
-            record.best(),
-            record.rank(),
-            record.improved());
-    recordReviews(userId, session, graded);
     sessionStore.complete(userId, sessionId, request.answers(), response);
     return response;
   }
 
+  /** Persist a grade computed on the server, including a guest grade claimed after login. */
+  public QuizResultResponse recordGraded(
+      Long userId, Difficulty difficulty, List<Long> questionIds, QuizGrader.Graded graded) {
+    QuizRecordResult record =
+        quizRecordService.record(
+            userId, difficulty, graded.totalScore(), graded.correctCount(), questionIds.size());
+    recordReviews(userId, questionIds, graded);
+    return new QuizResultResponse(
+        graded.totalScore(),
+        graded.correctCount(),
+        questionIds.size(),
+        graded.results(),
+        record.best(),
+        record.rank(),
+        record.improved());
+  }
+
   /** 복습 기록은 부가 기능: 실패해도 점수 저장(이미 끝남)과 결과 응답은 그대로 둔다. */
-  private void recordReviews(
-      Long userId, QuizSessionStore.Session session, QuizGrader.Graded graded) {
+  private void recordReviews(Long userId, List<Long> questionIds, QuizGrader.Graded graded) {
     try {
       chordReviewService.recordQuiz(
-          userId,
-          session.questionIds(),
-          graded.results().stream().map(QuizQuestionResult::correct).toList());
+          userId, questionIds, graded.results().stream().map(QuizQuestionResult::correct).toList());
     } catch (RuntimeException e) {
-      log.warn("[ChordReview] quiz {} not recorded for user {}", session.id(), userId, e);
+      log.warn("[ChordReview] quiz not recorded for user {}", userId, e);
     }
   }
 }
