@@ -130,9 +130,9 @@ on duplicate key update password_hash = incoming.password_hash,
     String sql =
         rotate
             ? "update admin_credentials set email = ?, password_hash = ?, credential_key = ?,"
-                  + " enabled = true where id = ?"
+                + " enabled = true where id = ?"
             : "insert into admin_credentials (email, password_hash, credential_key, id) values (?,"
-                  + " ?, ?, ?)";
+                + " ?, ?, ?)";
     try (var statement = db.prepareStatement(sql)) {
       statement.setString(1, email);
       statement.setString(2, hash);

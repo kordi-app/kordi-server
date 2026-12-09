@@ -43,7 +43,7 @@ class AdminCredentials {
     String query =
         root
             ? "select id from admin_credentials where id = 1 and enabled = true and credential_key"
-                  + " = ?"
+                + " = ?"
             : "select id from studio_credentials where enabled = true and credential_key = ?";
     return jdbc.query(query, actor, key).stream().findFirst();
   }
