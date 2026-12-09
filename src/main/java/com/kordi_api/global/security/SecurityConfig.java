@@ -72,7 +72,7 @@ public class SecurityConfig {
                     // container error dispatches keep their real status instead of becoming 401
                     .dispatcherTypeMatchers(DispatcherType.ERROR)
                     .permitAll()
-                    .requestMatchers(HttpMethod.POST, "/api/admin/auth/exchange")
+                    .requestMatchers(HttpMethod.POST, "/api/admin/auth/login")
                     .permitAll()
                     .requestMatchers("/api/admin", "/api/admin/**")
                     .hasAuthority(AdminSessionAuthenticationFilter.AUTHORITY)

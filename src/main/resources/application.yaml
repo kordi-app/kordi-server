@@ -16,13 +16,6 @@ spring:
             client-id: ${GOOGLE_CLIENT_ID}
             client-secret: ${GOOGLE_CLIENT_SECRET}
             scope: email, profile
-          admin-google:
-            provider: google
-            client-id: ${spring.security.oauth2.client.registration.google.client-id}
-            client-secret: ${spring.security.oauth2.client.registration.google.client-secret}
-            # Spring recovers the registration from its signed OAuth request, not the URL suffix.
-            redirect-uri: "{baseUrl}/login/oauth2/code/google"
-            scope: email, profile
 
   # schema is owned by Flyway (src/main/resources/db/migration); Hibernate only validates it.
   # An existing database without flyway_schema_history (production before Flyway) is baselined
@@ -99,8 +92,6 @@ jwt:
   refresh-token-expiry: 1209600000
 
 app:
-  admin:
-    web-origin: ${ADMIN_WEB_ORIGIN:}
   oauth2:
     redirect-url: ${OAUTH2_REDIRECT_URL:http://localhost:3000/api/auth/callback}
     # production origins only; local dev falls back to redirect-url (localhost) when unset,

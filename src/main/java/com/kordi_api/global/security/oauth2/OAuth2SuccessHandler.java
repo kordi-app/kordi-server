@@ -1,12 +1,10 @@
 package com.kordi_api.global.security.oauth2;
 
-import com.kordi_api.admin.AdminSessions;
 import com.kordi_api.auth.dto.TokenResponse;
 import com.kordi_api.auth.service.AuthService;
 import com.kordi_api.auth.service.LoginCodeService;
 import com.kordi_api.user.entity.OAuthProvider;
 import com.kordi_api.user.entity.User;
-import com.kordi_api.user.entity.UserRole;
 import com.kordi_api.user.repository.UserRepository;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
@@ -30,8 +28,6 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
   private final LoginCodeService loginCodeService;
   private final UserRepository userRepository;
   private final OAuth2RedirectUriValidator redirectUriValidator;
-  private final AdminOAuth adminOAuth;
-  private final AdminSessions adminSessions;
 
   @Value("${app.oauth2.redirect-url}")
   private String redirectUrl;
@@ -45,10 +41,6 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
 
     String registrationId =
         ((OAuth2AuthenticationToken) authentication).getAuthorizedClientRegistrationId();
-    if (AdminOAuth.REGISTRATION.equals(registrationId)) {
-      completeAdminLogin(request, response, oAuth2User);
-      return;
-    }
     OAuthProvider provider = OAuthProvider.from(registrationId);
 
     OAuth2UserInfo userInfo =
@@ -68,26 +60,6 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
             .build()
             .toUriString();
 
-    getRedirectStrategy().sendRedirect(request, response, url);
-  }
-
-  private void completeAdminLogin(
-      HttpServletRequest request, HttpServletResponse response, OAuth2User principal)
-      throws IOException {
-    String nonce = AdminOAuth.verifiedNonce(request);
-    if (!adminOAuth.enabled() || !AdminOAuth.validNonce(nonce)) {
-      response.sendError(HttpServletResponse.SC_UNAUTHORIZED);
-      return;
-    }
-    var info =
-        OAuth2UserInfoFactory.getOAuth2UserInfo(OAuthProvider.GOOGLE, principal.getAttributes());
-    var user =
-        userRepository
-            .findByOauthProviderAndOauthId(OAuthProvider.GOOGLE, info.getOauthId())
-            .filter(candidate -> candidate.getRole() == UserRole.ADMIN);
-    String url =
-        user.map(admin -> adminOAuth.callback("code", adminSessions.issueCode(admin, nonce)))
-            .orElseGet(() -> adminOAuth.callback("error", "forbidden"));
     getRedirectStrategy().sendRedirect(request, response, url);
   }
 

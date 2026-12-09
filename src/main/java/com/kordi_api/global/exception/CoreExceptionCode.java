@@ -27,6 +27,7 @@ public enum CoreExceptionCode {
   INVALID_REFRESH_TOKEN(HttpStatus.UNAUTHORIZED, 2001, "인증이 만료되었습니다."),
   INVALID_LOGIN_CODE(HttpStatus.UNAUTHORIZED, 2002, "로그인 코드가 유효하지 않거나 만료되었습니다."),
   LOGIN_REQUIRED(HttpStatus.UNAUTHORIZED, 2003, "로그인이 필요합니다."),
+  INVALID_ADMIN_CREDENTIALS(HttpStatus.UNAUTHORIZED, 2004, "이메일 또는 비밀번호가 올바르지 않습니다."),
 
   // 유저 (3xxx)
   USER_NOT_FOUND(HttpStatus.NOT_FOUND, 3001, "유저를 찾을 수 없습니다."),

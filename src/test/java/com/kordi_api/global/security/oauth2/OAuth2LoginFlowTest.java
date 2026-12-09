@@ -5,16 +5,13 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.kordi_api.auth.service.LoginCodeService;
 import com.kordi_api.support.MySqlContainerConfig;
 import com.kordi_api.user.entity.OAuthProvider;
 import com.kordi_api.user.entity.User;
-import com.kordi_api.user.entity.UserRole;
 import com.kordi_api.user.repository.UserRepository;
 import jakarta.servlet.http.Cookie;
 import java.net.HttpCookie;
@@ -35,8 +32,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
@@ -60,14 +55,12 @@ import org.springframework.web.util.UriComponentsBuilder;
     properties = {
       "jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
       "spring.security.oauth2.client.registration.google.client-id=test",
-      "spring.security.oauth2.client.registration.google.client-secret=test",
-      "app.admin.web-origin=https://kordi-admin.example.test"
+      "spring.security.oauth2.client.registration.google.client-secret=test"
     })
 @Import({MySqlContainerConfig.class, OAuth2LoginFlowTest.FakeGoogle.class})
 class OAuth2LoginFlowTest {
 
   private static final String CALLBACK = "https://www.kordi.online/api/auth/callback";
-  private static final String ADMIN_CALLBACK = "https://kordi-admin.example.test/api/auth/callback";
   private static final String NONCE = "n".repeat(43);
 
   @TestConfiguration(proxyBeanMethods = false)
@@ -93,7 +86,6 @@ class OAuth2LoginFlowTest {
   @Autowired WebApplicationContext context;
   @Autowired UserRepository userRepository;
   @Autowired LoginCodeService loginCodeService;
-  @Autowired JdbcTemplate jdbc;
 
   private MockMvc mvc;
   private String sub;
@@ -200,73 +192,6 @@ class OAuth2LoginFlowTest {
                     .param("state", state + "x")
                     .cookie(cookies(start.getResponse())))
             .andReturn());
-  }
-
-  @Test
-  void adminUsesTheExistingGoogleCallbackButGetsASeparateSingleUseSession() throws Exception {
-    jdbc.update("update users set role = ? where oauth_id = ?", UserRole.ADMIN.name(), sub);
-    MvcResult start = adminStart();
-    assertThat(start.getResponse().getRedirectedUrl())
-        .contains("redirect_uri=http://localhost/login/oauth2/code/google");
-    assertThat(setCookies(start.getResponse())).noneMatch(c -> c.startsWith("oauth2_login_nonce="));
-    String redirected =
-        adminCallback(start, "code", "google-code").getResponse().getRedirectedUrl();
-    assertThat(redirected).startsWith(ADMIN_CALLBACK + "?code=");
-    String code =
-        UriComponentsBuilder.fromUriString(redirected).build().getQueryParams().getFirst("code");
-    assertThat(loginCodeService.redeem(code, NONCE)).isEmpty();
-    mvc.perform(exchangeAdmin(code, NONCE))
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.expiresIn").value(1800))
-        .andExpect(jsonPath("$.data.token").isString())
-        .andExpect(jsonPath("$.data.refreshToken").doesNotExist());
-    mvc.perform(exchangeAdmin(code, NONCE)).andExpect(status().isUnauthorized());
-  }
-
-  @Test
-  void adminCallbackRejectsAnUnprivilegedUserAndNeverFollowsAnUntrustedRedirect() throws Exception {
-    assertThat(adminCallback(adminStart(), "code", "google-code").getResponse().getRedirectedUrl())
-        .isEqualTo(ADMIN_CALLBACK + "?error=forbidden");
-    assertThat(
-            adminCallback(adminStart(), "error", "access_denied").getResponse().getRedirectedUrl())
-        .isEqualTo(ADMIN_CALLBACK + "?error=login_failed");
-    mvc.perform(get("/oauth2/authorization/admin-google")).andExpect(status().isBadRequest());
-  }
-
-  @Test
-  void aGameLoginCodeCannotBeExchangedForAnAdminSession() throws Exception {
-    MvcResult start = start();
-    String redirect = adminCallback(start, "code", "google-code").getResponse().getRedirectedUrl();
-    assertThat(redirect).startsWith(CALLBACK + "?code=");
-    String code =
-        UriComponentsBuilder.fromUriString(redirect).build().getQueryParams().getFirst("code");
-    mvc.perform(exchangeAdmin(code, NONCE)).andExpect(status().isUnauthorized());
-    assertThat(loginCodeService.redeem(code, NONCE)).isPresent();
-  }
-
-  private MvcResult adminStart() throws Exception {
-    return mvc.perform(
-            get("/oauth2/authorization/admin-google")
-                .param("login_nonce", NONCE)
-                .param("redirect_uri", "https://untrusted.example.test/api/auth/callback"))
-        .andExpect(status().is3xxRedirection())
-        .andReturn();
-  }
-
-  private MvcResult adminCallback(MvcResult start, String key, String value) throws Exception {
-    return mvc.perform(
-            get("/login/oauth2/code/google")
-                .param(key, value)
-                .param("state", state(start))
-                .cookie(cookies(start.getResponse())))
-        .andExpect(status().is3xxRedirection())
-        .andReturn();
-  }
-
-  private static MockHttpServletRequestBuilder exchangeAdmin(String code, String nonce) {
-    return post("/api/admin/auth/exchange")
-        .contentType(MediaType.APPLICATION_JSON)
-        .content("{\"code\":\"%s\",\"nonce\":\"%s\"}".formatted(code, nonce));
   }
 
   private void assertFailed(MvcResult result) {

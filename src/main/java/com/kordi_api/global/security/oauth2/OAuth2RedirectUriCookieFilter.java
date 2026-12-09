@@ -31,9 +31,6 @@ public class OAuth2RedirectUriCookieFilter extends OncePerRequestFilter {
 
   private static final PathPatternRequestMatcher LOGIN_START =
       PathPatternRequestMatcher.withDefaults().matcher("/oauth2/authorization/{registrationId}");
-  private static final PathPatternRequestMatcher ADMIN_START =
-      PathPatternRequestMatcher.withDefaults()
-          .matcher("/oauth2/authorization/" + AdminOAuth.REGISTRATION);
   private static final int COOKIE_MAX_AGE_SECONDS = 180;
 
   // A classroom may start several logins behind one public IP.
@@ -41,16 +38,11 @@ public class OAuth2RedirectUriCookieFilter extends OncePerRequestFilter {
   static final Duration LOGIN_REFILL_EVERY = Duration.ofSeconds(2);
 
   private final OAuth2RedirectUriValidator redirectUriValidator;
-  private final AdminOAuth adminOAuth;
   private final TokenBucketRateLimiter loginLimiter;
 
   public OAuth2RedirectUriCookieFilter(
-      OAuth2RedirectUriValidator redirectUriValidator,
-      AdminOAuth adminOAuth,
-      ExpiringStoreFactory stores,
-      Clock clock) {
+      OAuth2RedirectUriValidator redirectUriValidator, ExpiringStoreFactory stores, Clock clock) {
     this.redirectUriValidator = redirectUriValidator;
-    this.adminOAuth = adminOAuth;
     this.loginLimiter =
         new TokenBucketRateLimiter(stores, clock, "oauth2-login", LOGIN_BURST, LOGIN_REFILL_EVERY);
   }
@@ -70,18 +62,6 @@ public class OAuth2RedirectUriCookieFilter extends OncePerRequestFilter {
       response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(LOGIN_REFILL_EVERY.toSeconds()));
       response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
       response.sendError(HttpStatus.TOO_MANY_REQUESTS.value(), "Too many login attempts");
-      return;
-    }
-
-    if (ADMIN_START.matches(request)) {
-      if (!adminOAuth.enabled()) {
-        response.sendError(HttpStatus.NOT_FOUND.value());
-      } else if (!AdminOAuth.validNonce(request.getParameter(LOGIN_NONCE_PARAM))) {
-        response.sendError(HttpStatus.BAD_REQUEST.value());
-      } else {
-        // The admin nonce travels in the signed OAuth request, not in the game login cookie.
-        filterChain.doFilter(request, response);
-      }
       return;
     }
 

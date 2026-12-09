@@ -2,14 +2,12 @@ package com.kordi_api.global.security.oauth2;
 
 import com.kordi_api.user.entity.OAuthProvider;
 import com.kordi_api.user.entity.User;
-import com.kordi_api.user.entity.UserRole;
 import com.kordi_api.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;
 import org.springframework.security.oauth2.client.userinfo.OAuth2UserRequest;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
-import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
 
@@ -25,17 +23,12 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
     OAuth2User oAuth2User = super.loadUser(userRequest);
 
     String registrationId = userRequest.getClientRegistration().getRegistrationId();
-    boolean admin = AdminOAuth.REGISTRATION.equals(registrationId);
-    OAuthProvider provider = admin ? OAuthProvider.GOOGLE : OAuthProvider.from(registrationId);
+    OAuthProvider provider = OAuthProvider.from(registrationId);
 
     OAuth2UserInfo userInfo =
         OAuth2UserInfoFactory.getOAuth2UserInfo(provider, oAuth2User.getAttributes());
 
-    var existing = userRepository.findByOauthProviderAndOauthId(provider, userInfo.getOauthId());
-    if (admin && existing.filter(user -> user.getRole() == UserRole.ADMIN).isEmpty()) {
-      throw new OAuth2AuthenticationException(new OAuth2Error(AdminOAuth.DENIED));
-    }
-    if (existing.isEmpty()) {
+    if (userRepository.findByOauthProviderAndOauthId(provider, userInfo.getOauthId()).isEmpty()) {
       register(provider, userInfo);
     }
     return oAuth2User;

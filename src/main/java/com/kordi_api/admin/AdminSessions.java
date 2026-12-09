@@ -2,15 +2,14 @@ package com.kordi_api.admin;
 
 import com.kordi_api.global.exception.CoreException;
 import com.kordi_api.global.exception.CoreExceptionCode;
+import com.kordi_api.global.ratelimit.TokenBucketRateLimiter;
 import com.kordi_api.global.store.ExpiringStore;
 import com.kordi_api.global.store.ExpiringStoreFactory;
-import com.kordi_api.user.entity.User;
-import com.kordi_api.user.entity.UserRole;
-import com.kordi_api.user.repository.UserRepository;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.HexFormat;
@@ -18,61 +17,57 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 
-/** Admin codes and revocable sessions never share storage or tokens with the game login. */
+/** The only issuer of admin sessions. Regular user tokens and identities are not accepted here. */
 @Service
 public class AdminSessions {
-  private static final Duration CODE_TTL = Duration.ofMinutes(1);
+  static final int LOGIN_BURST = 8;
+  static final Duration LOGIN_REFILL = Duration.ofSeconds(20);
   private static final Duration SESSION_TTL = Duration.ofMinutes(30);
   private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{43}");
   private final SecureRandom random = new SecureRandom();
-  private final ExpiringStore<Grant> codes;
-  private final ExpiringStore<Long> sessions;
-  private final UserRepository users;
+  private final ExpiringStore<String> sessions;
+  private final AdminCredentials credentials;
+  private final TokenBucketRateLimiter attempts;
+  private final String dummyHash = AdminPassword.hash("not-a-real-admin-password");
 
-  public AdminSessions(ExpiringStoreFactory stores, UserRepository users) {
-    this.codes = stores.create("admin-login-code", Grant.class);
-    this.sessions = stores.create("admin-session", Long.class);
-    this.users = users;
+  public AdminSessions(ExpiringStoreFactory stores, AdminCredentials credentials, Clock clock) {
+    this.sessions = stores.create("admin-session", String.class);
+    this.credentials = credentials;
+    this.attempts =
+        new TokenBucketRateLimiter(stores, clock, "admin-login", LOGIN_BURST, LOGIN_REFILL);
   }
 
-  public String issueCode(User user, String nonce) {
-    if (user.getRole() != UserRole.ADMIN || !valid(nonce)) throw forbidden();
-    String code = randomToken();
-    codes.put(digest(code), new Grant(user.getId(), nonce), CODE_TTL);
-    return code;
-  }
+  public SessionToken login(String email, String password) {
+    // Rate-limit the one account, not attacker-controlled email strings or proxy addresses.
+    if (!attempts.tryAcquire("root")) throw new CoreException(CoreExceptionCode.TOO_MANY_REQUESTS);
+    String normalized = AdminPassword.email(email);
+    if (normalized == null || !AdminPassword.valid(password)) throw invalidCredentials();
+    var account = credentials.root().filter(AdminCredentials.Credential::enabled);
+    boolean passwordMatches =
+        AdminPassword.matches(
+            password, account.map(AdminCredentials.Credential::hash).orElse(dummyHash));
+    var root =
+        account
+            .filter(candidate -> passwordMatches && candidate.email().equals(normalized))
+            .orElseThrow(AdminSessions::invalidCredentials);
 
-  public SessionToken exchange(String code, String nonce) {
-    if (!valid(code) || !valid(nonce)) throw invalidCode();
-    var grant =
-        codes
-            .take(digest(code))
-            .filter(
-                candidate ->
-                    MessageDigest.isEqual(
-                        candidate.nonce().getBytes(StandardCharsets.US_ASCII),
-                        nonce.getBytes(StandardCharsets.US_ASCII)))
-            .orElseThrow(AdminSessions::invalidCode);
-    if (users.findById(grant.userId()).filter(user -> user.getRole() == UserRole.ADMIN).isEmpty()) {
-      throw forbidden();
-    }
-    String token = randomToken();
-    sessions.put(digest(token), grant.userId(), SESSION_TTL);
+    byte[] bytes = new byte[32];
+    random.nextBytes(bytes);
+    String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    sessions.put(digest(token), root.key(), SESSION_TTL);
     return new SessionToken(token, SESSION_TTL.toSeconds());
   }
 
   public Optional<Long> actor(String token) {
-    return valid(token) ? sessions.get(digest(token)) : Optional.empty();
+    if (!valid(token)) return Optional.empty();
+    return sessions
+        .get(digest(token))
+        .filter(credentials::permits)
+        .map(key -> AdminCredentials.ROOT_ID);
   }
 
   public void revoke(String token) {
     if (valid(token)) sessions.remove(digest(token));
-  }
-
-  private String randomToken() {
-    byte[] bytes = new byte[32];
-    random.nextBytes(bytes);
-    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
   }
 
   private static boolean valid(String token) {
@@ -90,15 +85,9 @@ public class AdminSessions {
     }
   }
 
-  private static CoreException forbidden() {
-    return new CoreException(CoreExceptionCode.FORBIDDEN);
+  private static CoreException invalidCredentials() {
+    return new CoreException(CoreExceptionCode.INVALID_ADMIN_CREDENTIALS);
   }
-
-  private static CoreException invalidCode() {
-    return new CoreException(CoreExceptionCode.INVALID_LOGIN_CODE);
-  }
-
-  private record Grant(Long userId, String nonce) {}
 
   public record SessionToken(String token, long expiresIn) {}
 }

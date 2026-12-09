@@ -28,12 +28,12 @@ public class AdminPlayerService {
   private final CharacterService characters;
 
   public Operator session(Long actorId) {
-    User admin = requireAdmin(actorId);
-    return new Operator(admin.getId().toString(), admin.getNickname());
+    requireRoot(actorId);
+    return new Operator(actorId.toString(), "루트 관리자");
   }
 
   public PlayerSearch search(Long actorId, String name) {
-    requireAdmin(actorId);
+    requireRoot(actorId);
     String term = name.strip();
     if (term.isEmpty() || term.length() > 100) {
       throw new CoreException(CoreExceptionCode.INVALID_REQUEST);
@@ -55,7 +55,7 @@ public class AdminPlayerService {
   }
 
   public PlayerDetail detail(Long actorId, Long playerId) {
-    requireAdmin(actorId);
+    requireRoot(actorId);
     var player =
         users
             .findById(playerId)
@@ -88,12 +88,11 @@ public class AdminPlayerService {
         character.appearance());
   }
 
-  private User requireAdmin(Long actorId) {
-    // Checking the live role prevents a demoted operator keeping access for the token lifetime.
-    return users
-        .findById(actorId)
-        .filter(user -> user.getRole() == UserRole.ADMIN)
-        .orElseThrow(() -> new CoreException(CoreExceptionCode.FORBIDDEN));
+  private void requireRoot(Long actorId) {
+    // Spring's admin filter resolves this principal only after verifying the active credential.
+    if (actorId == null || actorId != AdminCredentials.ROOT_ID) {
+      throw new CoreException(CoreExceptionCode.FORBIDDEN);
+    }
   }
 
   public record Operator(String id, String nickname) {}
