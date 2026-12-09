@@ -1,5 +1,6 @@
 package com.kordi_api.global.security;
 
+import com.kordi_api.admin.AdminSessions;
 import com.kordi_api.global.security.jwt.JwtAuthenticationFilter;
 import com.kordi_api.global.security.oauth2.CookieOAuth2AuthorizationRequestRepository;
 import com.kordi_api.global.security.oauth2.CustomOAuth2UserService;
@@ -13,6 +14,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -33,6 +35,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
   private final JwtAuthenticationFilter jwtAuthenticationFilter;
+  private final AdminSessions adminSessions;
   private final CustomOAuth2UserService customOAuth2UserService;
   private final OAuth2SuccessHandler oAuth2SuccessHandler;
   private final OAuth2FailureHandler oAuth2FailureHandler;
@@ -69,6 +72,10 @@ public class SecurityConfig {
                     // container error dispatches keep their real status instead of becoming 401
                     .dispatcherTypeMatchers(DispatcherType.ERROR)
                     .permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/admin/auth/exchange")
+                    .permitAll()
+                    .requestMatchers("/api/admin", "/api/admin/**")
+                    .hasAuthority(AdminSessionAuthenticationFilter.AUTHORITY)
                     .requestMatchers(publicPaths)
                     .permitAll()
                     .anyRequest()
@@ -92,6 +99,9 @@ public class SecurityConfig {
                     .successHandler(oAuth2SuccessHandler)
                     .failureHandler(oAuth2FailureHandler))
         .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+        .addFilterBefore(
+            new AdminSessionAuthenticationFilter(adminSessions),
+            UsernamePasswordAuthenticationFilter.class)
         .addFilterBefore(
             oAuth2RedirectUriCookieFilter, OAuth2AuthorizationRequestRedirectFilter.class)
         .build();

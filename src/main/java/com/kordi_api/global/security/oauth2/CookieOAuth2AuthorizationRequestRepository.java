@@ -108,6 +108,11 @@ public class CookieOAuth2AuthorizationRequestRepository
       expire(request, response);
       return;
     }
+    var attributes = new LinkedHashMap<>(authorizationRequest.getAttributes());
+    if (AdminOAuth.REGISTRATION.equals(attributes.get(OAuth2ParameterNames.REGISTRATION_ID))) {
+      String nonce = request.getParameter(OAuth2RedirectUriCookieFilter.LOGIN_NONCE_PARAM);
+      if (AdminOAuth.validNonce(nonce)) attributes.put(AdminOAuth.ADMIN_NONCE, nonce);
+    }
     Stored stored =
         new Stored(
             authorizationRequest.getAuthorizationUri(),
@@ -116,7 +121,7 @@ public class CookieOAuth2AuthorizationRequestRepository
             new LinkedHashSet<>(authorizationRequest.getScopes()),
             authorizationRequest.getState(),
             new LinkedHashMap<>(authorizationRequest.getAdditionalParameters()),
-            new LinkedHashMap<>(authorizationRequest.getAttributes()),
+            attributes,
             authorizationRequest.getAuthorizationRequestUri(),
             clock.millis());
     String value = sign(stored);
@@ -131,6 +136,11 @@ public class CookieOAuth2AuthorizationRequestRepository
   public OAuth2AuthorizationRequest removeAuthorizationRequest(
       HttpServletRequest request, HttpServletResponse response) {
     OAuth2AuthorizationRequest loaded = loadAuthorizationRequest(request);
+    if (loaded != null
+        && AdminOAuth.REGISTRATION.equals(
+            loaded.getAttribute(OAuth2ParameterNames.REGISTRATION_ID))) {
+      request.setAttribute(AdminOAuth.ADMIN_NONCE, loaded.getAttribute(AdminOAuth.ADMIN_NONCE));
+    }
     if (WebUtils.getCookie(request, COOKIE_NAME) != null) {
       expire(request, response); // one use only, valid or not
     }

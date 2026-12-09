@@ -39,7 +39,8 @@ public class ApiLoggingFilter extends OncePerRequestFilter {
       return null;
     }
     return query.replaceAll(
-        "(?i)(^|&)(code|state|token|accessToken|refreshToken|ticket|name)=[^&]*", "$1$2=***");
+        "(?i)(^|&)(code|state|login_nonce|token|accessToken|refreshToken|ticket|name)=[^&]*",
+        "$1$2=***");
   }
 
   @Override
