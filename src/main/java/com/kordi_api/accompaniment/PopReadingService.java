@@ -15,13 +15,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
-class PopReadingService {
+public class PopReadingService {
   private final PopReadingRepository repository;
   private final EntityManager entities;
   private final Clock clock;
 
   @Transactional(readOnly = true)
-  List<PopReadingAttempt> list(long userId) {
+  public List<PopReadingAttempt> list(long userId) {
     return repository.findAllByUserIdOrderByStartedAtAsc(userId).stream()
         .map(PopReadingRecord::view)
         .toList();

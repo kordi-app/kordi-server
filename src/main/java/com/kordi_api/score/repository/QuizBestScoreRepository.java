@@ -4,6 +4,7 @@ import com.kordi_api.quiz.entity.Difficulty;
 import com.kordi_api.score.entity.QuizBestScore;
 import jakarta.persistence.LockModeType;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
@@ -19,6 +20,8 @@ public interface QuizBestScoreRepository extends JpaRepository<QuizBestScore, Lo
       @Param("userId") Long userId, @Param("difficulty") Difficulty difficulty);
 
   Optional<QuizBestScore> findByUserIdAndDifficulty(Long userId, Difficulty difficulty);
+
+  List<QuizBestScore> findAllByUserId(Long userId);
 
   /** 이 점수보다 위에 있는 다른 사람 수: 더 높거나, 같은데 먼저 냈다 (랭킹 목록과 같은 기준). +1 하면 순위 */
   @Query(

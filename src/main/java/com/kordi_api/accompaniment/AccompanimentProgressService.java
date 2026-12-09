@@ -13,7 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
-class AccompanimentProgressService {
+public class AccompanimentProgressService {
 
   private static final Map<String, Integer> BAR_COUNTS =
       Map.of(
@@ -53,7 +53,7 @@ class AccompanimentProgressService {
   private final Clock clock;
 
   @Transactional(readOnly = true)
-  List<AccompanimentProgressResponse> findAll(Long userId) {
+  public List<AccompanimentProgressResponse> findAll(Long userId) {
     return repository.findAllByUserId(userId).stream()
         .map(AccompanimentProgressResponse::from)
         .toList();

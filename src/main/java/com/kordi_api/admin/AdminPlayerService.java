@@ -31,6 +31,7 @@ public class AdminPlayerService {
   private final UserRepository users;
   private final HarborService harbor;
   private final CharacterService characters;
+  private final AdminPlayerRecords records;
   private final Clock clock;
 
   public Operator session(Long actorId) {
@@ -125,7 +126,8 @@ public class AdminPlayerService {
         ledger.wardrobe.owned.stream().sorted().toList(),
         Map.copyOf(ledger.wardrobe.look),
         character.unlocked(),
-        character.appearance());
+        character.appearance(),
+        records.find(playerId));
   }
 
   private void requireRoot(Long actorId) {
@@ -166,5 +168,6 @@ public class AdminPlayerService {
       List<String> wardrobe,
       Map<String, String> equippedFashion,
       List<String> unlocked,
-      AppearanceDto appearance) {}
+      AppearanceDto appearance,
+      AdminPlayerRecords.PlayerRecords records) {}
 }

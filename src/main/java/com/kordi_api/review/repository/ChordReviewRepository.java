@@ -19,4 +19,20 @@ public interface ChordReviewRepository extends JpaRepository<ChordReview, Long> 
       @Param("userId") Long userId, @Param("chordIds") Collection<Long> chordIds);
 
   long countByUserIdAndDueAtLessThanEqual(Long userId, Instant now);
+
+  @Query(
+      """
+select count(r) as tracked, coalesce(sum(case when r.dueAt <= :asOf then 1 else 0 end), 0) as due,
+  max(r.lastSeenAt) as lastSeenAt
+from ChordReview r where r.user.id = :userId
+""")
+  ReviewSummary summarize(Long userId, Instant asOf);
+
+  interface ReviewSummary {
+    long getTracked();
+
+    long getDue();
+
+    Instant getLastSeenAt();
+  }
 }

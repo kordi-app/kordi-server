@@ -14,6 +14,8 @@ public interface CourseRecordRepository extends JpaRepository<CourseRecord, Long
 
   Optional<CourseRecord> findByUserIdAndCourse(Long userId, Course course);
 
+  List<CourseRecord> findAllByUserId(Long userId);
+
   /** 기록 갱신용: 같은 유저의 동시 완주가 서로의 갱신을 덮어쓰지 않도록 행을 잠근다. */
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("select r from CourseRecord r where r.user.id = :userId and r.course = :course")

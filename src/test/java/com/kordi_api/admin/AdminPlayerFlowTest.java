@@ -214,6 +214,66 @@ class AdminPlayerFlowTest {
   }
 
   @Test
+  void playerDetailIncludesPersistedGameAndPracticeRecordsForThatPlayer() throws Exception {
+    seed();
+    var authorization = adminBearer(PASSWORD);
+    var player = user(unique());
+    var other = user(unique());
+    jdbc.update(
+        "insert into quiz_best_scores (user_id, difficulty, total_score, correct_count,"
+            + " total_count, achieved_at) values (?, 'EASY', 820, 8, 10, '2026-12-07 00:00:00'),"
+            + " (?, 'HARD', 940, 9, 10, '2026-12-07 00:00:00')",
+        player.getId(),
+        other.getId());
+    jdbc.update(
+        "insert into adventure_records (user_id, score, defeated, duration_ms, achieved_at) values"
+            + " (?, 1500, 4, 55000, '2026-12-07 00:00:00')",
+        player.getId());
+    jdbc.update(
+        "insert into course_records (user_id, course, time_ms, achieved_at) values (?, 'NIGHT',"
+            + " 27462, '2026-12-07 00:00:00')",
+        player.getId());
+    jdbc.update(
+        "insert into accompaniment_progress (user_id, lesson, mode, best_matched, best_on_time,"
+            + " last_practiced_at) values (?, 'pop', 'play', 4, 3, '2026-12-07 00:00:00')",
+        player.getId());
+    jdbc.update(
+        "insert into pop_reading_attempt (user_id, stage, attempt_id, started_at, review_at,"
+            + " results) values (?, 'before', ?, 1796601600000, 1796688000000,"
+            + " 'onTime,late,tryAgain')",
+        player.getId(),
+        UUID.randomUUID().toString());
+    jdbc.update(
+        "insert into scores (user_id, difficulty, total_score, correct_count, total_count,"
+            + " created_at) values (?, 'EASY', 650, 6, 10, '2026-12-07 00:00:00')",
+        player.getId());
+    jdbc.update(
+        "insert into chord_reviews (user_id, quiz_chord_id, correct_count, wrong_count,"
+            + " leitner_box, due_at, last_seen_at) select ?, min(id), 1, 2, 1, '2020-12-09"
+            + " 00:00:00', '2020-12-07 00:00:00' from quiz_chords",
+        player.getId());
+    jdbc.update(
+        "insert into world_warp_stones (user_id, stone) values (?, 'drums')", player.getId());
+
+    mvc.perform(
+            get("/api/admin/players/{id}", player.getId())
+                .header(HttpHeaders.AUTHORIZATION, authorization))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.records.quiz.length()").value(1))
+        .andExpect(jsonPath("$.data.records.quiz[0].score").value(820))
+        .andExpect(jsonPath("$.data.records.adventure.score").value(1500))
+        .andExpect(jsonPath("$.data.records.courses[0].course").value("NIGHT"))
+        .andExpect(jsonPath("$.data.records.accompaniment[0].bestOnTime").value(3))
+        .andExpect(jsonPath("$.data.records.reading[0].completed").value(true))
+        .andExpect(jsonPath("$.data.records.reading[0].onTime").value(1))
+        .andExpect(jsonPath("$.data.records.recentQuiz[0].score").value(650))
+        .andExpect(jsonPath("$.data.records.review.tracked").value(1))
+        .andExpect(jsonPath("$.data.records.review.due").value(1))
+        .andExpect(jsonPath("$.data.records.awakeWarpStones[0]").value("drums"))
+        .andExpect(jsonPath("$.data.records.reading[0].attemptId").doesNotExist());
+  }
+
+  @Test
   void adminCanFindAPlayerAndReadOnlyTheOperationalSnapshot() throws Exception {
     seed();
     var authorization = adminBearer(PASSWORD);
