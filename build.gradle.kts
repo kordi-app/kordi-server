@@ -59,6 +59,20 @@ tasks.withType<Test> {
 	useJUnitPlatform()
 }
 
+tasks.test {
+	useJUnitPlatform { excludeTags("account-browser") }
+}
+
+tasks.register<Test>("accountBrowserQa") {
+	group = "verification"
+	description = "Run the client account playtest against a real API and disposable MySQL."
+	testClassesDirs = sourceSets.test.get().output.classesDirs
+	classpath = sourceSets.test.get().runtimeClasspath
+	useJUnitPlatform { includeTags("account-browser") }
+	outputs.upToDateWhen { false } // The client checkout is outside Gradle's tracked inputs.
+	testLogging { showStandardStreams = true }
+}
+
 spotless {
 	java {
 		googleJavaFormat()
