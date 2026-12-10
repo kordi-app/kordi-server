@@ -82,6 +82,32 @@ class HarborHabitatTest {
   }
 
   @Test
+  void seaGiantsMirrorClientShadowsAndPayMoreForShorterReelWindows() {
+    long hour = 1796781600000L;
+    assertThat(HarborSchools.species("front", -1, 13, 1796716800000L).id()).isEqualTo("mantaRay");
+    var whale = HarborSchools.species("front", 2, 17, hour);
+    assertThat(whale.id()).isEqualTo("whaleShark");
+    assertThat(HarborSchools.species("north", 7, -21, 1796749200000L).id()).isEqualTo("coelacanth");
+    assertThat(HarborCatalog.reelWindow(whale, false)).isEqualTo(780);
+    assertThat(HarborCatalog.reelWindow(whale, true)).isEqualTo(1580);
+    assertThat(HarborCatalog.value(Map.of("whaleShark", 1, "mantaRay", 1))).isEqualTo(122);
+
+    var target = new Point(9.351172377578024, 68.90776773359734);
+    var cast = new HarborLedger.Action("cast", "front", LINE, null, null, target, true, false);
+    var reel = new HarborLedger.Action("reel", "front", LINE, null, null);
+    var landed = new HarborLedger();
+    assertThat(landed.apply(cast, hour, random).type()).isEqualTo("cast");
+    assertThat(landed.cast.shadow()).isEqualTo("2:17");
+    assertThat(landed.cast.end() - landed.cast.bite()).isEqualTo(780);
+    assertThat(landed.apply(reel, landed.cast.end(), random).fish()).isEqualTo("whaleShark");
+    assertThat(landed.basket).containsEntry("whaleShark", 1);
+    var missed = new HarborLedger();
+    missed.apply(cast, hour, random);
+    assertThat(missed.apply(reel, missed.cast.end() + 1, random).type()).isEqualTo("late");
+    assertThat(missed.basket).isEmpty();
+  }
+
+  @Test
   void drawsFromTheCastTimeAndDoesNotForgetAFishWhenItsLastCopyIsGone() {
     var day = Instant.parse("2026-12-08T03:00:00Z").toEpochMilli();
     var night = Instant.parse("2026-12-08T15:00:00Z").toEpochMilli();

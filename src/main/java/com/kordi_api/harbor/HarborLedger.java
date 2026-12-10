@@ -112,18 +112,25 @@ public class HarborLedger {
         boolean dry = lure == null;
         if (baited) bait--;
         long bite = now + (dry ? 6500 : 3200 + random.nextInt(2201));
+        long school = HarborSchools.schoolTime(now);
+        var fish =
+            dry
+                ? null
+                : shadow != null
+                    ? HarborSchools.species(a.site(), shadow.x(), shadow.z(), school)
+                    : HarborSchools.baitSpecies(a.site(), a.target(), school);
         cast =
             new Cast(
                 a.id(),
                 a.site(),
                 bite,
-                bite + (upgraded ? 1900 : 1100),
+                bite + HarborCatalog.reelWindow(fish, upgraded),
                 now,
                 a.target(),
                 lure,
                 dry,
                 shadow == null ? null : shadow.key(),
-                HarborSchools.schoolTime(now),
+                school,
                 true);
         yield Receipt.of(dry ? "dry" : "cast");
       }

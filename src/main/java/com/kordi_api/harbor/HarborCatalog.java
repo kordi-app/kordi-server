@@ -23,7 +23,17 @@ public final class HarborCatalog {
           new Fish("herring", 5),
           new Fish("rockfish", 12),
           new Fish("dogfish", 23),
-          new Fish("monkfish", 28));
+          new Fish("monkfish", 28),
+          new Fish("sardine", 5),
+          new Fish("mackerel", 11),
+          new Fish("haddock", 14),
+          new Fish("redSnapper", 19),
+          new Fish("atlanticSalmon", 24),
+          new Fish("seaRobin", 27),
+          new Fish("bluefinTuna", 36),
+          new Fish("swordfish", 45),
+          new Fish("oarfish", 55),
+          new Fish("coelacanth", 68));
   private static final List<Fish> FRONT =
       List.of(
           new Fish("clownfish", 7),
@@ -35,16 +45,66 @@ public final class HarborCatalog {
           new Fish("flyingfish", 13),
           new Fish("needlefish", 8),
           new Fish("parrotfish", 16),
-          new Fish("blueTang", 18));
+          new Fish("blueTang", 18),
+          new Fish("goby", 6),
+          new Fish("royalGramma", 12),
+          new Fish("triggerfish", 18),
+          new Fish("morayEel", 28),
+          new Fish("mahiMahi", 33),
+          new Fish("oceanSunfish", 40),
+          new Fish("hammerhead", 47),
+          new Fish("mantaRay", 54),
+          new Fish("sailfish", 59),
+          new Fish("whaleShark", 68));
   private static final List<Fish> STREAM =
       List.of(new Fish("minnow", 5), new Fish("trout", 14), new Fish("crayfish", 19));
   private static final List<Fish> SPECIES =
       java.util.stream.Stream.of(NORTH, FRONT, STREAM).flatMap(List::stream).toList();
   private static final Set<String> DAY =
-      Set.of("wrasse", "amberjack", "clownfish", "butterflyfish", "flyingfish", "blueTang");
+      Set.of(
+          "wrasse",
+          "amberjack",
+          "clownfish",
+          "butterflyfish",
+          "flyingfish",
+          "blueTang",
+          "mackerel",
+          "redSnapper",
+          "bluefinTuna",
+          "swordfish",
+          "royalGramma",
+          "mahiMahi",
+          "oceanSunfish",
+          "mantaRay",
+          "sailfish",
+          "whaleShark");
   private static final Set<String> NIGHT =
-      Set.of("wolffish", "dogfish", "monkfish", "lionfish", "needlefish", "crayfish");
-  private static final Set<String> COOL = Set.of("smelt", "cod", "halibut", "herring", "trout");
+      Set.of(
+          "wolffish",
+          "dogfish",
+          "monkfish",
+          "lionfish",
+          "needlefish",
+          "crayfish",
+          "seaRobin",
+          "oarfish",
+          "coelacanth",
+          "morayEel",
+          "hammerhead");
+  private static final Set<String> COOL =
+      Set.of(
+          "smelt",
+          "cod",
+          "halibut",
+          "herring",
+          "trout",
+          "sardine",
+          "mackerel",
+          "haddock",
+          "atlanticSalmon",
+          "bluefinTuna",
+          "oarfish",
+          "coelacanth");
   private static final Map<String, Piece> PIECES = new HashMap<>();
 
   static {
@@ -96,7 +156,18 @@ public final class HarborCatalog {
   }
 
   static Fish catchAt(String site, double roll) {
-    return draw(table(site), roll, f -> Math.pow(.9, f.price));
+    return draw(table(site), roll, f -> priceWeight(f.price));
+  }
+
+  // Same curve as fishing-catalog.ts. Expensive fish stay rare without vanishing from the pool.
+  private static double priceWeight(int price) {
+    return Math.pow(.9, Math.min(30, price)) * Math.pow(.95, Math.max(0, price - 30));
+  }
+
+  static int reelWindow(Fish fish, boolean upgraded) {
+    int price = fish == null ? 0 : fish.price;
+    int shave = price >= 58 ? 320 : price >= 42 ? 240 : price >= 31 ? 150 : price >= 24 ? 70 : 0;
+    return (upgraded ? 1900 : 1100) - shave;
   }
 
   static Fish seasonalAt(String site, double roll, long at) {
@@ -108,7 +179,7 @@ public final class HarborCatalog {
             .filter(f -> day ? !NIGHT.contains(f.id) : !DAY.contains(f.id))
             .toList();
     return draw(
-        available, roll, f -> Math.pow(.9, f.price) * (cool == COOL.contains(f.id) ? 1.2 : 1));
+        available, roll, f -> priceWeight(f.price) * (cool == COOL.contains(f.id) ? 1.08 : 1));
   }
 
   private static Fish draw(List<Fish> table, double roll, ToDoubleFunction<Fish> weight) {

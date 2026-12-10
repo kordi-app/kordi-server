@@ -62,15 +62,15 @@ class HarborServiceIntegrationTest {
     assertThat(cast.lure().z()).isCloseTo(53.95102413130194, within(.000001));
     clock.set(cast.bite());
     var result = harbor.change(user, act("reel", "front", id, null, null));
-    assertThat(result.receipt().fish()).isEqualTo("seahorse");
+    assertThat(result.receipt().fish()).isEqualTo("pufferfish");
     assertThat(result.ledger().shy).containsKey(cast.shadow());
-    var donate = act("donateFish", null, null, "seahorse", null);
+    var donate = act("donateFish", null, null, "pufferfish", null);
     assertThat(harbor.change(user, donate).receipt().type()).isEqualTo("donatedFish");
     assertThat(harbor.change(user, donate).receipt().type()).isEqualTo("owned");
     var reopened = harbor.get(user).ledger();
-    assertThat(reopened.donated).containsExactly("seahorse");
-    assertThat(reopened.basket).containsEntry("seahorse", 0);
-    assertThat(reopened.discovered).containsEntry("seahorse", 1);
+    assertThat(reopened.donated).containsExactly("pufferfish");
+    assertThat(reopened.basket).containsEntry("pufferfish", 0);
+    assertThat(reopened.discovered).containsEntry("pufferfish", 1);
     assertThat(harbor.get(player()).ledger().donated).isEmpty();
   }
 
