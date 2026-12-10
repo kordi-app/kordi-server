@@ -31,6 +31,7 @@ class WorldSocketWiringTest {
         .withBean(CharacterService.class, () -> mock(CharacterService.class))
         .withBean(UserRepository.class, () -> mock(UserRepository.class))
         .withBean(HarborService.class, () -> mock(HarborService.class))
+        .withBean(GuestWorldVisits.class, () -> mock(GuestWorldVisits.class))
         .withBean(WorldProgress.class)
         .withBean(WorldSocketHandler.class)
         .run(context -> assertThat(context).hasNotFailed().hasSingleBean(WorldSocketHandler.class));
