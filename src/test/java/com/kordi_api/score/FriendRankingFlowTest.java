@@ -79,12 +79,21 @@ class FriendRankingFlowTest {
         body(get("/api/rankings").param("difficulty", "HARD").param("scope", "FRIENDS"), me);
     assertThat(quiz.findValuesAsString("nickname"))
         .containsExactly(receivedFriend.getNickname(), sentFriend.getNickname(), me.getNickname());
+    JsonNode best = quiz.get(0);
+    assertThat(best.get("totalScore").asInt()).isEqualTo(300);
+    assertThat(best.get("correctCount").asInt()).isEqualTo(1);
+    assertThat(best.get("totalCount").asInt()).isEqualTo(10);
+    assertThat(best.get("profileImageUrl").asString())
+        .isEqualTo(receivedFriend.getProfileImageUrl());
 
     JsonNode course =
         body(get("/api/course-rankings").param("course", "ruins").param("scope", "FRIENDS"), me);
     assertThat(course.findValuesAsString("nickname"))
         .containsExactly(receivedFriend.getNickname(), sentFriend.getNickname(), me.getNickname());
     assertThat(course.get(0).get("rank").asInt()).isEqualTo(1);
+    assertThat(course.get(0).get("timeMs").asLong()).isEqualTo(88_000L);
+    assertThat(course.get(0).get("profileImageUrl").asString())
+        .isEqualTo(receivedFriend.getProfileImageUrl());
 
     // a stranger's friends view holds only themselves
     assertThat(
@@ -123,6 +132,7 @@ class FriendRankingFlowTest {
         User.builder()
             .email(nickname + "@example.com")
             .nickname(nickname)
+            .profileImageUrl("https://example.com/" + nickname + ".png")
             .oauthProvider(OAuthProvider.GOOGLE)
             .oauthId(nickname)
             .build());

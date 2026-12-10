@@ -25,6 +25,20 @@ class InMemoryExpiringStore<V> implements ExpiringStore<V> {
   }
 
   @Override
+  public V getOrPut(String key, V value, Duration ttl) {
+    Entry<V> selected =
+        entries.compute(
+            key,
+            (k, current) -> {
+              long now = clock.millis();
+              return current == null || isExpired(current, now)
+                  ? new Entry<>(value, now + ttl.toMillis())
+                  : current;
+            });
+    return selected.value();
+  }
+
+  @Override
   public Optional<V> get(String key) {
     Entry<V> entry = entries.get(key);
     if (entry == null) {

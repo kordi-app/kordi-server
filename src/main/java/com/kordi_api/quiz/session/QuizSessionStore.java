@@ -76,10 +76,7 @@ public class QuizSessionStore {
   public void restore(Session session) {
     long left = session.issuedAt() + QuizRules.SESSION_TTL.toMillis() - clock.millis();
     if (left > 0) {
-      sessions.compute(
-          key(session.userId()),
-          current -> current == null ? session : current,
-          Duration.ofMillis(left));
+      sessions.getOrPut(key(session.userId()), session, Duration.ofMillis(left));
     }
   }
 

@@ -3,22 +3,22 @@ package com.kordi_api.review.repository;
 import static com.kordi_api.quiz.entity.QQuizChord.quizChord;
 import static com.kordi_api.review.entity.QChordReview.chordReview;
 
-import com.kordi_api.global.common.Querydsl4RepositorySupport;
 import com.kordi_api.review.entity.ChordReview;
 import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.dsl.BooleanExpression;
+import com.querydsl.jpa.impl.JPAQueryFactory;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
 /** 오늘의 복습 카드 뽑기. 복습할 때가 된 카드와, 모자라면 채울 자주 틀린 카드를 같은 쿼리 모양에 조건만 바꿔 뽑는다. */
 @Repository
-public class ChordReviewQueryRepository extends Querydsl4RepositorySupport<ChordReview> {
+@RequiredArgsConstructor
+public class ChordReviewQueryRepository {
 
-  public ChordReviewQueryRepository() {
-    super(ChordReview.class);
-  }
+  private final JPAQueryFactory queryFactory;
 
   /** 복습할 때가 된 카드: 낮은 상자(약한 코드)부터, 같은 상자면 오래 밀린 것부터, 그다음 많이 틀린 것부터. */
   public List<ChordReview> findDue(Long userId, Instant now, int limit) {
@@ -60,7 +60,8 @@ public class ChordReviewQueryRepository extends Querydsl4RepositorySupport<Chord
     if (limit <= 0) {
       return List.of();
     }
-    return selectFrom(chordReview)
+    return queryFactory
+        .selectFrom(chordReview)
         .join(chordReview.chord, quizChord)
         .fetchJoin()
         .where(chordReview.user.id.eq(userId), when, exclude)

@@ -16,6 +16,9 @@ public interface ExpiringStore<V> {
   /** 값을 넣는다 (있던 값은 대체되고 TTL도 새로 시작한다). */
   void put(String key, V value, Duration ttl);
 
+  /** 살아 있는 값과 그 만료 시각을 유지한다. 없거나 만료됐으면 새 값을 넣는다. 선택된 값을 원자적으로 돌려준다. */
+  V getOrPut(String key, V value, Duration ttl);
+
   /** 살아 있는 값을 읽는다 (지우지 않음). */
   Optional<V> get(String key);
 

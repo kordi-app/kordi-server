@@ -70,6 +70,19 @@ class QuizSessionStoreTest {
   }
 
   @Test
+  void 이전_판을_복원해도_새_판의_수명은_줄지_않는다() {
+    long ttl = QuizRules.SESSION_TTL.toMillis();
+    var old = store.open(7L, Difficulty.EASY, List.of(1L), List.of("C"));
+    store.take(7L, old.id());
+    clock.set(ttl - 1000);
+    var current = store.open(7L, Difficulty.HARD, List.of(2L), List.of("C13"));
+    store.restore(old);
+
+    clock.set(ttl + 1);
+    assertThat(store.take(7L, current.id())).contains(current);
+  }
+
+  @Test
   void 저장에_실패한_판은_되돌려_다시_낼_수_있다() {
     var session = store.open(7L, Difficulty.EASY, List.of(1L), List.of("C"));
     store.take(7L, session.id());

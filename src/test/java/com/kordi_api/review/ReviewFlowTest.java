@@ -21,6 +21,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -133,6 +138,32 @@ class ReviewFlowTest {
   }
 
   @Test
+  void simultaneousRetriesRecordOneDrillAndReturnItsOriginalResult() throws Exception {
+    User user = newUser("review-retry");
+    long chord = quizChordRepository.findByDifficulty(Difficulty.EASY).getFirst().getId();
+    UUID attempt = UUID.randomUUID();
+    var missed = List.of(outcome(chord, false));
+    var start = new CyclicBarrier(2);
+    try (var workers = Executors.newVirtualThreadPerTaskExecutor()) {
+      Callable<JsonNode> submit =
+          () -> {
+            start.await(5, TimeUnit.SECONDS);
+            return results(user, attempt, missed, 200);
+          };
+      var first = workers.submit(submit);
+      var second = workers.submit(submit);
+      assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(second.get(10, TimeUnit.SECONDS));
+    }
+    assertThat(deck(user, 10).get("cards").get(0).get("wrongCount").asInt()).isEqualTo(1);
+    var correct = List.of(outcome(chord, true));
+    results(user, attempt, correct, 409);
+    results(user, UUID.randomUUID(), correct, 200);
+    assertThat(deck(user, 10).get("dueCount").asInt()).isZero();
+    assertThat(results(user, attempt, missed, 200).get("dueCount").asInt()).isEqualTo(1);
+    results(newUser("review-retry-other"), attempt, correct, 200);
+  }
+
+  @Test
   void 없는_코드는_거부하고_아무것도_반영하지_않는다() throws Exception {
     User user = newUser("review-bad");
     long real = quizChordRepository.findByDifficulty(Difficulty.EASY).get(0).getId();
@@ -181,12 +212,16 @@ class ReviewFlowTest {
 
   private JsonNode results(User user, List<Map<String, Object>> results, int expected)
       throws Exception {
+    return results(user, null, results, expected);
+  }
+
+  private JsonNode results(
+      User user, UUID attemptId, List<Map<String, Object>> results, int expected) throws Exception {
+    var request =
+        post("/api/review/results").with(as(user)).contentType(MediaType.APPLICATION_JSON);
+    if (attemptId != null) request.param("attemptId", attemptId.toString());
     MvcResult res =
-        perform(
-                post("/api/review/results")
-                    .with(as(user))
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(json.writeValueAsString(Map.of("results", results))))
+        perform(request.content(json.writeValueAsString(Map.of("results", results))))
             .andExpect(status().is(expected))
             .andReturn();
     return expected == 200 ? body(res) : null;

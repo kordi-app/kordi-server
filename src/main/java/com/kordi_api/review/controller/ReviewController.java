@@ -7,6 +7,7 @@ import com.kordi_api.review.dto.ReviewResultRequest;
 import com.kordi_api.review.dto.ReviewResultResponse;
 import com.kordi_api.review.service.ChordReviewService;
 import jakarta.validation.Valid;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
@@ -30,7 +31,10 @@ public class ReviewController {
 
   @PostMapping("/results")
   public ApiResponse<ReviewResultResponse> results(
-      @LoginUser Long userId, @Valid @RequestBody ReviewResultRequest request) {
-    return ApiResponse.success(chordReviewService.recordPractice(userId, request.results()));
+      @LoginUser Long userId,
+      @RequestParam(required = false) UUID attemptId,
+      @Valid @RequestBody ReviewResultRequest request) {
+    return ApiResponse.success(
+        chordReviewService.recordPractice(userId, attemptId, request.results()));
   }
 }

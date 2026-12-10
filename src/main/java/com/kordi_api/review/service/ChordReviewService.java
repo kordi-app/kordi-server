@@ -10,8 +10,10 @@ import com.kordi_api.review.dto.ReviewDeckResponse;
 import com.kordi_api.review.dto.ReviewOutcomeRequest;
 import com.kordi_api.review.dto.ReviewResultResponse;
 import com.kordi_api.review.entity.ChordReview;
+import com.kordi_api.review.entity.ReviewSubmission;
 import com.kordi_api.review.repository.ChordReviewQueryRepository;
 import com.kordi_api.review.repository.ChordReviewRepository;
+import com.kordi_api.review.repository.ReviewSubmissionRepository;
 import com.kordi_api.user.entity.User;
 import com.kordi_api.user.repository.UserRepository;
 import java.time.Clock;
@@ -22,6 +24,8 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +45,7 @@ public class ChordReviewService {
   public record Outcome(long chordId, boolean correct) {}
 
   private final ChordReviewRepository reviewRepository;
+  private final ReviewSubmissionRepository submissions;
   private final ChordReviewQueryRepository reviewQueryRepository;
   private final QuizChordRepository quizChordRepository;
   private final UserRepository userRepository;
@@ -56,32 +61,39 @@ public class ChordReviewService {
     for (int i = 0; i < questionIds.size(); i++) {
       outcomes.add(new Outcome(questionIds.get(i), correct.get(i)));
     }
-    record(userId, outcomes);
+    if (!outcomes.isEmpty()) {
+      recordWriter.write(() -> apply(userId, outcomes));
+    }
   }
 
   /** 복습 모드 결과. 없는 코드 id가 섞여 있으면 아무것도 반영하지 않고 400. */
-  public ReviewResultResponse recordPractice(Long userId, List<ReviewOutcomeRequest> results) {
+  public ReviewResultResponse recordPractice(
+      Long userId, UUID id, List<ReviewOutcomeRequest> results) {
     List<Outcome> outcomes =
         results.stream().map(r -> new Outcome(r.chordId(), r.correct())).toList();
-    record(userId, outcomes);
-    return new ReviewResultResponse(
-        outcomes.size(),
-        reviewRepository.countByUserIdAndDueAtLessThanEqual(userId, clock.instant()));
-  }
-
-  /** 동시 첫 기록 경합(유니크 위반)은 {@link RecordWriter}가 한 번 다시 실행해 처리한다. */
-  void record(Long userId, List<Outcome> outcomes) {
-    if (outcomes.isEmpty()) {
-      return;
-    }
-    recordWriter.write(
+    String attemptId = id == null ? null : id.toString();
+    String encoded =
+        outcomes.stream()
+            .map(o -> o.chordId() + (o.correct() ? "+" : "-"))
+            .collect(Collectors.joining());
+    return recordWriter.write(
         () -> {
-          apply(userId, outcomes);
-          return null;
+          if (attemptId != null) {
+            var previous = submissions.findByUserIdAndAttemptId(userId, attemptId);
+            if (previous.isPresent()) return previous.get().replay(encoded, outcomes.size());
+          }
+          var user = apply(userId, outcomes);
+          long due = reviewRepository.countByUserIdAndDueAtLessThanEqual(userId, clock.instant());
+          if (attemptId != null) {
+            // A concurrent duplicate rolls this transaction back. RecordWriter retries and reads
+            // the winner.
+            submissions.save(new ReviewSubmission(user, attemptId, encoded, due));
+          }
+          return new ReviewResultResponse(outcomes.size(), due);
         });
   }
 
-  private void apply(Long userId, List<Outcome> outcomes) {
+  private User apply(Long userId, List<Outcome> outcomes) {
     User user =
         userRepository
             .findById(userId)
@@ -113,6 +125,7 @@ public class ChordReviewService {
       cards.get(outcome.chordId()).answer(outcome.correct(), now);
     }
     reviewRepository.flush();
+    return user;
   }
 
   /** 오늘의 복습: 때가 된 카드(약한 것·오래 밀린 것부터), 모자라면 자주 틀린 카드로 채운다. */

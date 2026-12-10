@@ -181,10 +181,7 @@ public class GuestPlayService {
       Supplier<R> persist,
       Function<R, Claim> completed) {
     var attempt = new Claim(userId, UUID.randomUUID(), null, null);
-    Claim current =
-        claims
-            .compute(key, existing -> existing != null ? existing : attempt, FINISHED_TTL)
-            .orElseThrow();
+    Claim current = claims.getOrPut(key, attempt, FINISHED_TTL);
     if (!current.equals(attempt)) {
       if (current.userId() == userId && result.apply(current) != null) return result.apply(current);
       throw new CoreException(CoreExceptionCode.DATA_CONFLICT);

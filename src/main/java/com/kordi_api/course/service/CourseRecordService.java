@@ -10,7 +10,6 @@ import com.kordi_api.course.repository.CourseRecordRepository;
 import com.kordi_api.global.common.RecordWriter;
 import com.kordi_api.user.repository.UserRepository;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -69,14 +68,6 @@ public class CourseRecordService {
    */
   @Transactional(readOnly = true)
   public List<CourseRankingResponse> ranking(Course course, Long friendsOf) {
-    var records = courseRankingQueryRepository.findRanking(course, friendsOf, RANKING_LIMIT);
-    List<CourseRankingResponse> out = new ArrayList<>(records.size());
-    for (int i = 0; i < records.size(); i++) {
-      CourseRecord r = records.get(i);
-      out.add(
-          new CourseRankingResponse(
-              i + 1, r.getUser().getNickname(), r.getUser().getProfileImageUrl(), r.getTimeMs()));
-    }
-    return out;
+    return courseRankingQueryRepository.findRanking(course, friendsOf, RANKING_LIMIT);
   }
 }

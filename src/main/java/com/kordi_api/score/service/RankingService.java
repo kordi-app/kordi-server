@@ -22,15 +22,6 @@ public class RankingService {
    * @param friendsOf 이 유저와 수락된 친구만 (null이면 전체)
    */
   public List<RankingResponse> getRankings(Difficulty difficulty, Long friendsOf) {
-    return quizRankingQueryRepository.findRanking(difficulty, friendsOf, RANKING_LIMIT).stream()
-        .map(
-            best ->
-                new RankingResponse(
-                    best.getUser().getNickname(),
-                    best.getUser().getProfileImageUrl(),
-                    best.getTotalScore(),
-                    best.getCorrectCount(),
-                    best.getTotalCount()))
-        .toList();
+    return quizRankingQueryRepository.findRanking(difficulty, friendsOf, RANKING_LIMIT);
   }
 }
