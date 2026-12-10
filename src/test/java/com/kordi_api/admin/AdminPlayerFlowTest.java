@@ -38,6 +38,7 @@ class AdminPlayerFlowTest {
   @Autowired JwtTokenProvider tokens;
   @Autowired DataSource dataSource;
   @Autowired MutableClock clock;
+  @Autowired com.kordi_api.world.GuestWorldVisits guestVisits;
   MockMvc mvc;
   private static final String EMAIL = "root@example.test";
   private static final String PASSWORD = "fixture password only";
@@ -224,6 +225,22 @@ class AdminPlayerFlowTest {
           "update users set created_at = ? where id = ?",
           "2032-01-08 14:59:59",
           user(prefix + "Before").getId());
+      jdbc.update("delete from guest_world_visits");
+      var visit = UUID.randomUUID();
+      guestVisits.record(visit);
+      guestVisits.record(visit);
+      for (String instant :
+          new String[] {
+            "2032-01-14T15:00:00Z",
+            "2032-01-08T15:00:00Z",
+            "2032-01-08T14:59:59Z",
+            "2032-01-15T02:03:01Z"
+          }) {
+        jdbc.update(
+            "insert into guest_world_visits values (?, ?)",
+            UUID.randomUUID().toString(),
+            Instant.parse(instant).toEpochMilli());
+      }
       var latest = user(prefix + "Future");
       jdbc.update(
           "update users set created_at = ? where id = ?", "2032-01-15 02:03:01", latest.getId());
@@ -234,6 +251,9 @@ class AdminPlayerFlowTest {
           .andExpect(jsonPath("$.data.overview.totalPlayers").value(users.count()))
           .andExpect(jsonPath("$.data.overview.joinedToday").value(1))
           .andExpect(jsonPath("$.data.overview.joinedLastSevenDays").value(2))
+          .andExpect(jsonPath("$.data.overview.guestWorldVisits.total").value(4))
+          .andExpect(jsonPath("$.data.overview.guestWorldVisits.today").value(2))
+          .andExpect(jsonPath("$.data.overview.guestWorldVisits.lastSevenDays").value(3))
           .andExpect(jsonPath("$.data.overview.asOf").value("2032-01-15T02:03:00Z"))
           .andExpect(jsonPath("$.data.players.players[0].id").value(latest.getId().toString()))
           .andExpect(jsonPath("$.data.players.players[0].email").doesNotExist());

@@ -15,6 +15,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -24,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.SmartLifecycle;
+import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
@@ -147,6 +149,7 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
   private final JsonMapper jsonMapper;
   private final UserRepository userRepository;
   private final HarborService harborService;
+  private final GuestWorldVisits guestVisits;
   private final Map<String, WorldOutbox> sessions = new ConcurrentHashMap<>();
 
   /** 소켓마다 보내는 일을 맡는 가상 스레드 (테스트에서는 바꿔 끼운다) */
@@ -198,6 +201,7 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
                 "sky", lobby.skyLeft(channel, now()),
                 "balls", lobby.ballsIn(channel, now()),
                 "v", PROTOCOL_VERSION));
+    welcome.put("guestVisits", true);
     welcome.put("fishFx", true);
     welcome.put("tailorSync", true);
     outbox.start(jsonMapper.writeValueAsString(welcome));
@@ -221,6 +225,10 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
     try {
       var node = jsonMapper.readTree(message.getPayload());
       String type = node.path("t").asString("");
+      if ("guestVisit".equals(type)) {
+        recordGuestVisit(session, node.path("visitId").asString(""));
+        return;
+      }
       if ("ping".equals(type)) {
         return; // 살아 있음: LAST_SEEN만 갱신
       }
@@ -319,6 +327,24 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
       }
     } catch (JacksonException e) {
       // 형식이 틀린 메시지는 무시
+    }
+  }
+
+  private void recordGuestVisit(WebSocketSession session, String raw) {
+    var attributes = session.getAttributes();
+    if (attributes.containsKey(USER_ID) || raw.length() != 36) return;
+    UUID id;
+    try {
+      id = UUID.fromString(raw);
+    } catch (IllegalArgumentException invalid) {
+      return;
+    }
+    if (!id.toString().equalsIgnoreCase(raw) || attributes.putIfAbsent("guestVisit", id) != null)
+      return;
+    try {
+      guestVisits.record(id);
+    } catch (DataAccessException failure) {
+      log.warn("[World] Could not record guest visit", failure);
     }
   }
 

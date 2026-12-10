@@ -8,6 +8,7 @@ import com.kordi_api.harbor.HarborService;
 import com.kordi_api.user.entity.User;
 import com.kordi_api.user.entity.UserRole;
 import com.kordi_api.user.repository.UserRepository;
+import com.kordi_api.world.GuestWorldVisits;
 import jakarta.annotation.Nullable;
 import java.time.Clock;
 import java.time.Instant;
@@ -33,6 +34,7 @@ public class AdminPlayerService {
   private final CharacterService characters;
   private final AdminPlayerRecords records;
   private final Clock clock;
+  private final GuestWorldVisits guestVisits;
 
   public Operator session(Long actorId) {
     requireRoot(actorId);
@@ -43,17 +45,16 @@ public class AdminPlayerService {
     var operator = session(actorId);
     var asOf = clock.instant();
     var today = LocalDate.ofInstant(asOf, SEOUL);
-    var counts =
-        users.countForAdmin(
-            today.atStartOfDay(SEOUL).toInstant(),
-            today.minusDays(6).atStartOfDay(SEOUL).toInstant(),
-            asOf);
+    var todayStart = today.atStartOfDay(SEOUL).toInstant();
+    var weekStart = today.minusDays(6).atStartOfDay(SEOUL).toInstant();
+    var counts = users.countForAdmin(todayStart, weekStart, asOf);
     var overview =
         new Overview(
             counts.getTotalPlayers(),
             counts.getJoinedToday(),
             counts.getJoinedLastSevenDays(),
-            asOf);
+            asOf,
+            guestVisits.counts(todayStart, weekStart, asOf));
     return new Dashboard(operator, overview, page(null, null, PlayerOrder.RECENT));
   }
 
@@ -142,7 +143,11 @@ public class AdminPlayerService {
   public record Dashboard(Operator operator, Overview overview, PlayerSearch players) {}
 
   public record Overview(
-      long totalPlayers, long joinedToday, long joinedLastSevenDays, Instant asOf) {}
+      long totalPlayers,
+      long joinedToday,
+      long joinedLastSevenDays,
+      Instant asOf,
+      GuestWorldVisits.GuestWorldVisitCounts guestWorldVisits) {}
 
   public enum PlayerOrder {
     RECENT,

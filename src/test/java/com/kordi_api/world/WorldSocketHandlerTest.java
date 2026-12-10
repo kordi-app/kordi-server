@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import com.kordi_api.character.dto.AppearanceDto;
 import com.kordi_api.character.dto.CharacterResponse;
@@ -53,6 +54,7 @@ class WorldSocketHandlerTest {
   private final CharacterService characterService = mock(CharacterService.class);
   private final HarborService harborService = mock(HarborService.class);
   private final UserRepository userRepository = mock(UserRepository.class);
+  private final GuestWorldVisits guestVisits = mock(GuestWorldVisits.class);
   private WorldSocketHandler handler;
 
   @BeforeEach
@@ -67,9 +69,30 @@ class WorldSocketHandlerTest {
             limiter,
             json,
             userRepository,
-            harborService);
+            harborService,
+            guestVisits);
     handler.useSendExecutor(Runnable::run); // 보내기를 부른 자리에서 바로 (결정적)
     handler.start();
+  }
+
+  @Test
+  void guestVisitIsRecordedOncePerAdmittedSocketAndIgnoredAfterAuthentication() throws Exception {
+    var guest = connect("1.1.1.1", "guest");
+    var member = connect("2.2.2.2", "member");
+    var visit = java.util.UUID.randomUUID();
+    var packet =
+        new TextMessage(json.writeValueAsString(Map.of("t", "guestVisit", "visitId", visit)));
+    assertThat(guest.last("welcome").path("guestVisits").asBoolean()).isTrue();
+    handler.handleTextMessage(guest, new TextMessage("{\"t\":\"guestVisit\",\"visitId\":\"bad\"}"));
+    handler.handleTextMessage(guest, packet);
+    handler.handleTextMessage(guest, packet);
+    handler.handleTextMessage(
+        member,
+        new TextMessage(
+            json.writeValueAsString(Map.of("t", "auth", "ticket", tickets.issue(27L)))));
+    handler.handleTextMessage(member, packet);
+    verify(guestVisits).record(visit);
+    verifyNoMoreInteractions(guestVisits);
   }
 
   @Test
