@@ -83,7 +83,7 @@ public final class HarborCatalog {
     return piece != null && piece.slot().equals(slot);
   }
 
-  static boolean site(String site) {
+  public static boolean site(String site) {
     return "north".equals(site) || "front".equals(site) || "stream".equals(site);
   }
 
@@ -91,7 +91,7 @@ public final class HarborCatalog {
     return "north".equals(site) ? NORTH : "stream".equals(site) ? STREAM : FRONT;
   }
 
-  static boolean species(String id) {
+  public static boolean species(String id) {
     return SPECIES.stream().anyMatch(f -> f.id.equals(id));
   }
 

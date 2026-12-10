@@ -202,6 +202,7 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
                 "balls", lobby.ballsIn(channel, now()),
                 "v", PROTOCOL_VERSION));
     welcome.put("guestVisits", true);
+    welcome.put("guestActivity", true);
     welcome.put("fishFx", true);
     welcome.put("tailorSync", true);
     outbox.start(jsonMapper.writeValueAsString(welcome));
@@ -227,6 +228,11 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
       String type = node.path("t").asString("");
       if ("guestVisit".equals(type)) {
         recordGuestVisit(session, node.path("visitId").asString(""));
+        return;
+      }
+      if ("guestAction".equals(type)) {
+        recordGuestAction(
+            session, id, node.path("kind").asString(""), node.path("detail").asString(""));
         return;
       }
       if ("ping".equals(type)) {
@@ -342,9 +348,37 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
     if (!id.toString().equalsIgnoreCase(raw) || attributes.putIfAbsent("guestVisit", id) != null)
       return;
     try {
-      guestVisits.record(id);
+      guestVisits.enter(
+          id, lobby.channelOf((String) attributes.get(PLAYER_ID)).orElseThrow().region());
     } catch (DataAccessException failure) {
+      attributes.remove("guestVisit", id);
       log.warn("[World] Could not record guest visit", failure);
+    }
+  }
+
+  private void recordGuestAction(
+      WebSocketSession session, String player, String kind, String detail) {
+    var attrs = session.getAttributes();
+    if (attrs.containsKey(USER_ID) || !(attrs.get("guestVisit") instanceof UUID visit)) return;
+    var region = lobby.channelOf(player).map(WorldLobby.ChannelKey::region).orElse("");
+    boolean valid =
+        switch (kind) {
+          case "wake", "warp" ->
+              "hall".equals(region) && WorldContract.RULES.warpStones().stones().contains(detail);
+          case "cast" -> "hall".equals(region) && com.kordi_api.harbor.HarborCatalog.site(detail);
+          case "catch" ->
+              "hall".equals(region) && com.kordi_api.harbor.HarborCatalog.species(detail);
+          default -> false;
+        };
+    if (!valid) return;
+    var throttleKey = "guestAction:" + kind;
+    long at = now();
+    if (attrs.get(throttleKey) instanceof Long last && at - last < 300) return;
+    attrs.put(throttleKey, at);
+    try {
+      guestVisits.event(visit, kind, region, detail);
+    } catch (DataAccessException failure) {
+      log.warn("[World] Could not record guest activity", failure);
     }
   }
 

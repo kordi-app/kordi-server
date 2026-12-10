@@ -78,6 +78,10 @@ class AdminPlayerFlowTest {
                 .asText();
     mvc.perform(get("/api/admin/dashboard").header(HttpHeaders.AUTHORIZATION, token))
         .andExpect(status().isForbidden());
+    mvc.perform(
+            get("/api/admin/guest-visits/" + UUID.randomUUID())
+                .header(HttpHeaders.AUTHORIZATION, token))
+        .andExpect(status().isForbidden());
     mvc.perform(get("/api/admin/players").header(HttpHeaders.AUTHORIZATION, token))
         .andExpect(status().isForbidden());
     mvc.perform(get(route).header(HttpHeaders.AUTHORIZATION, token))
@@ -173,6 +177,28 @@ class AdminPlayerFlowTest {
   }
 
   @Test
+  void activeSessionSurvivesThirtyMinutesAndExpiresAfterInactivityOrSevenDays() throws Exception {
+    long start = clock.millis();
+    try {
+      seed();
+      String active = adminBearer(PASSWORD);
+      String idle = adminBearer(PASSWORD);
+      for (int hours = 10; hours < 168; hours += 10) {
+        clock.set(start + java.time.Duration.ofHours(hours).toMillis());
+        mvc.perform(get("/api/admin/session").header(HttpHeaders.AUTHORIZATION, active))
+            .andExpect(status().isOk());
+      }
+      mvc.perform(get("/api/admin/session").header(HttpHeaders.AUTHORIZATION, idle))
+          .andExpect(status().isUnauthorized());
+      clock.set(start + java.time.Duration.ofDays(7).toMillis());
+      mvc.perform(get("/api/admin/session").header(HttpHeaders.AUTHORIZATION, active))
+          .andExpect(status().isUnauthorized());
+    } finally {
+      clock.set(start);
+    }
+  }
+
+  @Test
   void rotatingRootCredentialsInvalidatesExistingSessions() throws Exception {
     seed();
     var oldToken = adminBearer(PASSWORD);
@@ -225,10 +251,23 @@ class AdminPlayerFlowTest {
           "update users set created_at = ? where id = ?",
           "2032-01-08 14:59:59",
           user(prefix + "Before").getId());
+      jdbc.update("delete from guest_world_events");
       jdbc.update("delete from guest_world_visits");
       var visit = UUID.randomUUID();
-      guestVisits.record(visit);
-      guestVisits.record(visit);
+      guestVisits.enter(visit, "hall");
+      guestVisits.enter(visit, "hall");
+      guestVisits.event(visit, "cast", "hall", "front");
+      guestVisits.enter(visit, "clouds");
+      guestVisits.enter(visit, "hall");
+      guestVisits.event(visit, "wake", "hall", "tower");
+      mvc.perform(
+              get("/api/admin/guest-visits/" + visit)
+                  .header(HttpHeaders.AUTHORIZATION, authorization))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.data.events.length()").value(5))
+          .andExpect(jsonPath("$.data.events[0].kind").value("region"))
+          .andExpect(jsonPath("$.data.events[1].detail").value("front"))
+          .andExpect(jsonPath("$.data.events[4].detail").value("tower"));
       for (String instant :
           new String[] {
             "2032-01-14T15:00:00Z",
@@ -241,6 +280,12 @@ class AdminPlayerFlowTest {
             UUID.randomUUID().toString(),
             Instant.parse(instant).toEpochMilli());
       }
+      mvc.perform(
+              get("/api/admin/guest-visits")
+                  .param("before", visit.toString())
+                  .header(HttpHeaders.AUTHORIZATION, authorization))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.data.length()").value(3));
       var latest = user(prefix + "Future");
       jdbc.update(
           "update users set created_at = ? where id = ?", "2032-01-15 02:03:01", latest.getId());

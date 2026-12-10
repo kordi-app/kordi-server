@@ -54,8 +54,21 @@ public class AdminPlayerService {
             counts.getJoinedToday(),
             counts.getJoinedLastSevenDays(),
             asOf,
-            guestVisits.counts(todayStart, weekStart, asOf));
+            guestVisits.counts(todayStart, weekStart, asOf),
+            guestVisits.recent());
     return new Dashboard(operator, overview, page(null, null, PlayerOrder.RECENT));
+  }
+
+  public List<GuestWorldVisits.VisitSummary> olderGuestVisits(Long actorId, java.util.UUID before) {
+    requireRoot(actorId);
+    return guestVisits.older(before);
+  }
+
+  public GuestWorldVisits.ActivityPage guestActivity(
+      Long actorId, java.util.UUID visit, long after) {
+    requireRoot(actorId);
+    if (after < 0) throw new CoreException(CoreExceptionCode.INVALID_REQUEST);
+    return guestVisits.activity(visit, after);
   }
 
   public PlayerSearch browse(
@@ -147,7 +160,8 @@ public class AdminPlayerService {
       long joinedToday,
       long joinedLastSevenDays,
       Instant asOf,
-      GuestWorldVisits.GuestWorldVisitCounts guestWorldVisits) {}
+      GuestWorldVisits.GuestWorldVisitCounts guestWorldVisits,
+      List<GuestWorldVisits.VisitSummary> recentGuestVisits) {}
 
   public enum PlayerOrder {
     RECENT,

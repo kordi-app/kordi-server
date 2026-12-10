@@ -91,7 +91,25 @@ class WorldSocketHandlerTest {
         new TextMessage(
             json.writeValueAsString(Map.of("t", "auth", "ticket", tickets.issue(27L)))));
     handler.handleTextMessage(member, packet);
-    verify(guestVisits).record(visit);
+    var action = new TextMessage("{\"t\":\"guestAction\",\"kind\":\"cast\",\"detail\":\"north\"}");
+    handler.handleTextMessage(guest, action);
+    handler.handleTextMessage(guest, action);
+    handler.handleTextMessage(member, action);
+    for (String[] sample :
+        new String[][] {
+          {"wake", "pipes"}, {"warp", "tower"}, {"catch", "minnow"}, {"catch", "unknown"}
+        }) {
+      handler.handleTextMessage(
+          guest,
+          new TextMessage(
+              json.writeValueAsString(
+                  Map.of("t", "guestAction", "kind", sample[0], "detail", sample[1]))));
+    }
+    verify(guestVisits).event(visit, "wake", "hall", "pipes");
+    verify(guestVisits).event(visit, "warp", "hall", "tower");
+    verify(guestVisits).event(visit, "catch", "hall", "minnow");
+    verify(guestVisits).enter(visit, "hall");
+    verify(guestVisits).event(visit, "cast", "hall", "north");
     verifyNoMoreInteractions(guestVisits);
   }
 

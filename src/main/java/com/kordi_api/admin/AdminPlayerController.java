@@ -25,6 +25,20 @@ public class AdminPlayerController {
     return ApiResponse.success(players.dashboard(actorId));
   }
 
+  @GetMapping("/guest-visits")
+  public ApiResponse<java.util.List<com.kordi_api.world.GuestWorldVisits.VisitSummary>>
+      olderGuestVisits(@LoginUser Long actorId, @RequestParam java.util.UUID before) {
+    return ApiResponse.success(players.olderGuestVisits(actorId, before));
+  }
+
+  @GetMapping("/guest-visits/{visit}")
+  public ApiResponse<com.kordi_api.world.GuestWorldVisits.ActivityPage> guestActivity(
+      @LoginUser Long actorId,
+      @PathVariable java.util.UUID visit,
+      @RequestParam(defaultValue = "0") long after) {
+    return ApiResponse.success(players.guestActivity(actorId, visit, after));
+  }
+
   @GetMapping("/players")
   public ApiResponse<AdminPlayerService.PlayerSearch> search(
       @LoginUser Long actorId,
