@@ -22,7 +22,7 @@ final class WorldFishingFx {
       String phase, int wait, int window, long now, HallFishingWater.Point target) {
     if ("cast".equals(phase)) {
       if (wait < 0
-          || wait > 10000
+          || wait > 14_000
           || window < 100
           || window > 4000
           || (lastCast != Long.MIN_VALUE && now - lastCast < 500)) {

@@ -16,6 +16,7 @@ final class FishingEncounters {
   static final Set<String> FOODS = Set.of("basic", "insect", "bottom", "minnow", "plankton");
 
   record Species(
+      double minShore,
       int price,
       String habitat,
       int legacyWindow,
@@ -36,7 +37,12 @@ final class FishingEncounters {
       int windowMax,
       double steal) {}
 
-  record Catalog(int version, Map<String, Species> species, Map<String, Rule> behaviors) {}
+  record Catalog(
+      int version,
+      int splashMs,
+      int searchMs,
+      Map<String, Species> species,
+      Map<String, Rule> behaviors) {}
 
   record Encounter(
       int version,
@@ -65,24 +71,25 @@ final class FishingEncounters {
     return Math.hypot(a.x() - b.x(), a.z() - b.z());
   }
 
-  private static boolean clear(String site, Point a, Point b) {
+  private static boolean clear(String site, Point a, Point b, double minShore) {
     int steps = (int) Math.ceil(distance(a, b) / .25);
     for (int i = 1; i <= steps; i++) {
       double t = (double) i / steps;
       if (!HallFishingWater.water(
-          site, new Point(a.x() + (b.x() - a.x()) * t, a.z() + (b.z() - a.z()) * t))) return false;
+          site, new Point(a.x() + (b.x() - a.x()) * t, a.z() + (b.z() - a.z()) * t), minShore))
+        return false;
     }
     return true;
   }
 
-  private static Route path(String site, Point a, Point b) {
-    if (clear(site, a, b)) return new Route(distance(a, b), null);
+  private static Route path(String site, Point a, Point b, double minShore) {
+    if (clear(site, a, b, minShore)) return new Route(distance(a, b), null);
     for (double bend : new double[] {.3, -.3}) {
       var via =
           new Point(
               (a.x() + b.x()) / 2 - (b.z() - a.z()) * bend,
               (a.z() + b.z()) / 2 + (b.x() - a.x()) * bend);
-      if (clear(site, a, via) && clear(site, via, b))
+      if (clear(site, a, via, minShore) && clear(site, via, b, minShore))
         return new Route(distance(a, via) + distance(via, b), via);
     }
     return null;
@@ -103,6 +110,7 @@ final class FishingEncounters {
       int streak,
       boolean upgraded,
       RandomGenerator rng) {
+    int searchEnd = CATALOG.splashMs + CATALOG.searchMs;
     long school = HarborSchools.schoolTime(at);
     String habitat = HallFishingWater.habitat(site, target);
     var frightened = new ArrayList<String>();
@@ -116,10 +124,10 @@ final class FishingEncounters {
         var home = HarborSchools.cell(x, z);
         if (home == null
             || distance(home.point(), target) > 10
-            || shy.getOrDefault(home.key(), 0L) > at
-            || !HallFishingWater.water(site, home.point())) continue;
+            || shy.getOrDefault(home.key(), 0L) > at) continue;
         String fish = HarborSchools.species(site, x, z, school).id();
         Species p = CATALOG.species.get(fish);
+        if (!HallFishingWater.water(site, home.point(), p.minShore)) continue;
         double affinity =
             food.equals("basic")
                 ? 1
@@ -128,16 +136,19 @@ final class FishingEncounters {
         double threshold = rng.nextDouble();
         boolean startled = rng.nextDouble() < p.spook;
         double speed = p.speed * (.9 + .2 * rng.nextDouble());
-        for (int notice = 0;
-            notice <= 2400 && (best == null || notice <= best.notice);
+        var splash = HarborSchools.oceanPose(site, home, at + CATALOG.splashMs, p.minShore);
+        if (startled && distance(splash.point(), target) < .6) {
+          frightened.add(home.key());
+          continue;
+        }
+        if (!HallFishingWater.water(site, target, p.minShore)) continue;
+        int reaction = (int) Math.round(300 + 600 * p.spook + 450 * rng.nextDouble());
+        for (int notice = CATALOG.splashMs + reaction;
+            notice <= searchEnd && (best == null || notice <= best.notice);
             notice += 300) {
-          var pose = HarborSchools.oceanPose(site, home, at + notice);
+          var pose = HarborSchools.oceanPose(site, home, at + notice - reaction, p.minShore);
           double dx = target.x() - pose.point().x(), dz = target.z() - pose.point().z();
           double reach = Math.hypot(dx, dz);
-          if (notice == 0 && reach < .6 && startled) {
-            frightened.add(home.key());
-            break;
-          }
           boolean front = dx * Math.sin(pose.facing()) + dz * Math.cos(pose.facing()) >= 0;
           double ratio = reach / (front ? radius : radius / 2);
           if (ratio > 1
@@ -145,9 +156,12 @@ final class FishingEncounters {
                   >= Math.min(
                       .99, (.95 - 1.2 * Math.max(0, ratio - .5)) * affinity * (front ? 1 : .5)))
             continue;
-          var route = path(site, pose.point(), target);
+          if (path(site, pose.point(), target, p.minShore) == null) continue;
+          pose = HarborSchools.oceanPose(site, home, at + notice, p.minShore);
+          if (distance(pose.point(), target) > radius) continue;
+          var route = path(site, pose.point(), target, p.minShore);
           if (route == null) continue;
-          int travel = (int) Math.round(1000 * route.distance / speed);
+          int travel = Math.max(300, (int) Math.round(1000 * route.distance / speed));
           if (travel > 4000) continue;
           if (best == null
               || notice < best.notice
@@ -162,8 +176,8 @@ final class FishingEncounters {
       return new HarborLedger.Cast(
           id,
           site,
-          at + 2400,
-          at + 2400,
+          at + searchEnd,
+          at + searchEnd,
           at,
           target,
           null,
@@ -172,10 +186,18 @@ final class FishingEncounters {
           school,
           true,
           new Encounter(
-              CATALOG.version, frightened, food, null, "empty", 2400, 2400, null, new int[0]));
+              CATALOG.version,
+              frightened,
+              food,
+              null,
+              "empty",
+              searchEnd,
+              searchEnd,
+              null,
+              new int[0]));
     String style = CATALOG.species.get(best.fish).behavior;
     Rule rule = CATALOG.behaviors.get(style);
-    int arrival = Math.max(860, best.notice + best.travel);
+    int arrival = best.notice + best.travel;
     int pause = sample(rule.pauseMin, rule.pauseMax, rng);
     long bite = at + arrival + pause;
     boolean stolen = streak < 2 && rng.nextDouble() < rule.steal;

@@ -69,6 +69,10 @@ final class HarborSchools {
 
   /** Deterministic counterpart to fishing-water.ts's open-water path. */
   static Shadow oceanPose(String site, Shadow home, long now) {
+    return oceanPose(site, home, now, 0);
+  }
+
+  static Shadow oceanPose(String site, Shadow home, long now, double minShore) {
     int seed = mix(home.x * 0x632be5ab ^ home.z * 0x9e3779b1);
     double w = Math.floorMod(now, 192_000L) / 192_000.0 * Math.PI * 2;
     double start = ((seed >>> 8) & 255) / 255.0 * Math.PI * 2;
@@ -79,12 +83,12 @@ final class HarborSchools {
     double s = Math.sin(home.facing), c = Math.cos(home.facing);
     double dx = s * along + c * across, dz = c * along - s * across;
     Point point = new Point(home.point.x() + dx, home.point.z() + dz);
-    if (!HallFishingWater.water(site, point)) {
+    if (!HallFishingWater.water(site, point, minShore)) {
       double lo = 0, hi = 1;
       for (int i = 0; i < 5; i++) {
         double p = (lo + hi) * .5;
         var candidate = new Point(home.point.x() + dx * p, home.point.z() + dz * p);
-        if (HallFishingWater.water(site, candidate)) lo = p;
+        if (HallFishingWater.water(site, candidate, minShore)) lo = p;
         else hi = p;
       }
       point = new Point(home.point.x() + dx * lo, home.point.z() + dz * lo);

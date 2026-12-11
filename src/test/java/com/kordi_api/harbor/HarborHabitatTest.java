@@ -2,6 +2,7 @@ package com.kordi_api.harbor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.kordi_api.world.HallFishingWater;
 import com.kordi_api.world.HallFishingWater.Point;
 import java.time.Instant;
 import java.util.Random;
@@ -20,7 +21,7 @@ class HarborHabitatTest {
       };
 
   private Point ahead(String site, int x, int z, long at) {
-    var pose = HarborSchools.oceanPose(site, HarborSchools.cell(x, z), at);
+    var pose = HarborSchools.oceanPose(site, HarborSchools.cell(x, z), at + 860);
     return new Point(
         pose.point().x() + .1 * Math.sin(pose.facing()),
         pose.point().z() + .1 * Math.cos(pose.facing()));
@@ -65,7 +66,7 @@ class HarborHabitatTest {
         new HarborLedger.Action("cast", "stream", LINE, null, null, new Point(52, 3), true, true);
     assertThat(ledger.apply(cast, 100, miss).type()).isEqualTo("dry");
     assertThat(ledger.cast.encounter().outcome()).isEqualTo("empty");
-    assertThat(ledger.cast.end()).isEqualTo(2500);
+    assertThat(ledger.cast.end()).isEqualTo(100 + 860 + 2400);
     assertThat(ledger.cast.lure()).isNull();
     assertThat(ledger.apply(cast, 101, miss).type()).isEqualTo("stale");
     assertThat(ledger.bait).isEqualTo(2);
@@ -81,12 +82,48 @@ class HarborHabitatTest {
     assertThat(ledger.apply(cast, at, ordinary).type()).isEqualTo("cast");
     var line = ledger.cast;
     assertThat(line.shadow()).isEqualTo("12:1");
+    assertThat(line.encounter().notice()).isEqualTo(1460);
+    assertThat(line.encounter().arrival()).isEqualTo(1760);
+    assertThat(line.bite()).isEqualTo(at + 4270);
+    assertThat(line.lure())
+        .isEqualTo(HarborSchools.oceanPose("stream", HarborSchools.cell(12, 1), at + 1460).point());
     assertThat(line.encounter().fish())
         .isEqualTo(HarborSchools.species("stream", line.shadow(), at).id());
     var reel = new HarborLedger.Action("reel", "stream", LINE, null, null);
     assertThat(ledger.apply(reel, line.bite(), random).fish()).isEqualTo(line.encounter().fish());
     assertThat(ledger.shy).containsEntry(line.shadow(), line.bite() + HarborSchools.COOLDOWN);
     assertThat(ledger.apply(reel, line.bite(), random).type()).isEqualTo("stale");
+  }
+
+  @Test
+  void paidBaitCannotDrawFishIntoTheSurfOrSpawnAShallowManta() {
+    long at = 1796716800000L;
+    var home = HarborSchools.cell(-1, 13);
+    assertThat(HarborSchools.species("front", home.key(), at).id()).isEqualTo("mantaRay");
+    double minShore = FishingEncounters.CATALOG.species().get("mantaRay").minShore();
+    assertThat(HallFishingWater.water("front", home.point())).isTrue();
+    assertThat(HallFishingWater.water("front", home.point(), minShore)).isFalse();
+    var surf = new Point(30, 50);
+    assertThat(HallFishingWater.water("front", surf)).isTrue();
+    for (int i = 0; i < 50; i++) {
+      var cast =
+          FishingEncounters.cast(
+              LINE, "front", surf, at, "basic", true, java.util.Map.of(), 0, false, random);
+      assertThat(cast.dry()).isTrue();
+      var near =
+          FishingEncounters.cast(
+              LINE,
+              "front",
+              home.point(),
+              at,
+              "plankton",
+              true,
+              java.util.Map.of(),
+              0,
+              false,
+              random);
+      assertThat(near.shadow()).isNotEqualTo(home.key());
+    }
   }
 
   @Test

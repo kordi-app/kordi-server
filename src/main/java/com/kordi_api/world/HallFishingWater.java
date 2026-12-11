@@ -89,9 +89,14 @@ public final class HallFishingWater {
   }
 
   public static boolean water(String site, Point p) {
+    return water(site, p, 0);
+  }
+
+  /** Offshore distance approximates the sea bed depth rendered by the client. */
+  public static boolean water(String site, Point p, double minShore) {
     if (p == null || !p.finite()) return false;
     if (!"stream".equals(site))
-      return shoreDistance(p.x, p.z) >= .55 && !deck(p.x, p.z) && !onReef(p, 0);
+      return shoreDistance(p.x, p.z) >= Math.max(.55, minShore) && !deck(p.x, p.z) && !onReef(p, 0);
     if (Math.abs(p.z) < 2.15 || Math.abs(p.z) > 19) return false;
     var bank = section(p.z);
     if (Math.abs(p.x - bank.x) > bank.half - .28) return false;
