@@ -13,9 +13,6 @@ import com.kordi_api.user.entity.OAuthProvider;
 import com.kordi_api.user.entity.User;
 import com.kordi_api.user.entity.UserRole;
 import com.kordi_api.user.repository.UserRepository;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.UUID;
 import java.util.stream.IntStream;
@@ -91,11 +88,11 @@ class AdminPlayerFlowTest {
             post(route)
                 .param("file", "test.glb")
                 .contentType("model/gltf-binary")
-                .content(testGlb(",\"images\":[{\"uri\":\"https://example.test/image.png\"}]"))
+                .content(StudioGlbFixture.triangleWithExternalImage())
                 .header(HttpHeaders.AUTHORIZATION, token))
         .andExpect(status().isBadRequest());
 
-    byte[] glb = testGlb("");
+    byte[] glb = StudioGlbFixture.triangle();
     mvc.perform(
             post(route)
                 .param("file", "테스트.glb")
@@ -106,6 +103,15 @@ class AdminPlayerFlowTest {
         .andExpect(jsonPath("$.data.file").value("테스트.glb"));
     var revision =
         jdbc.queryForObject("select revision from studio_preview where id = 1", String.class);
+    for (byte[] invalid : StudioGlbFixture.invalidModels()) {
+      mvc.perform(
+              post(route)
+                  .param("file", "broken.glb")
+                  .contentType("model/gltf-binary")
+                  .content(invalid)
+                  .header(HttpHeaders.AUTHORIZATION, token))
+          .andExpect(status().isBadRequest());
+    }
     mvc.perform(get(route + "/" + revision)).andExpect(status().isUnauthorized());
     mvc.perform(
             get(route + "/" + revision)
@@ -123,21 +129,6 @@ class AdminPlayerFlowTest {
     jdbc.update("update studio_credentials set enabled = false where email = ?", reviewer);
     mvc.perform(get(route + "/" + revision).header(HttpHeaders.AUTHORIZATION, token))
         .andExpect(status().isUnauthorized());
-  }
-
-  private static byte[] testGlb(String trailingFields) {
-    String source = "{\"asset\":{\"version\":\"2.0\"},\"meshes\":[{}]" + trailingFields + "}";
-    byte[] json =
-        (source + " ".repeat((4 - source.length() % 4) % 4)).getBytes(StandardCharsets.US_ASCII);
-    return ByteBuffer.allocate(20 + json.length)
-        .order(ByteOrder.LITTLE_ENDIAN)
-        .putInt(0x46546c67)
-        .putInt(2)
-        .putInt(20 + json.length)
-        .putInt(json.length)
-        .putInt(0x4e4f534a)
-        .put(json)
-        .array();
   }
 
   @Test

@@ -3,8 +3,6 @@ package com.kordi_api.admin;
 import com.kordi_api.global.common.ApiResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -26,7 +24,6 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 @RestController
@@ -79,7 +76,7 @@ public class AdminStudioController {
     byte[] bytes = request.getInputStream().readNBytes(MAX_BYTES + 1);
     if (bytes.length > MAX_BYTES)
       return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).build();
-    if (!isEmbeddedGlb(bytes, json)) return ResponseEntity.badRequest().build();
+    if (!StudioGlb.isPublishable(bytes, json)) return ResponseEntity.badRequest().build();
 
     String revision = UUID.randomUUID().toString();
     Instant published = clock.instant();
@@ -122,35 +119,6 @@ public class AdminStudioController {
         .stream()
         .findFirst()
         .orElseGet(() -> ResponseEntity.notFound().cacheControl(CacheControl.noStore()).build());
-  }
-
-  static boolean isEmbeddedGlb(byte[] bytes, JsonMapper json) {
-    if (bytes.length < 20 || bytes.length > MAX_BYTES) return false;
-    var header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
-    if (header.getInt() != 0x46546c67 || header.getInt() != 2 || header.getInt() != bytes.length) {
-      return false;
-    }
-    int size = header.getInt();
-    if (header.getInt() != 0x4e4f534a || size <= 0 || size % 4 != 0 || size > bytes.length - 20) {
-      return false;
-    }
-    try {
-      var scene = json.readTree(new String(bytes, 20, size, StandardCharsets.UTF_8));
-      if (!"2.0".equals(scene.path("asset").path("version").asText())
-          || !scene.path("meshes").isArray()
-          || scene.path("meshes").isEmpty()) return false;
-      for (String field : new String[] {"buffers", "images"}) {
-        var values = scene.path(field);
-        if (!values.isMissingNode() && !values.isArray()) return false;
-        for (var item : values) {
-          var uri = item.get("uri");
-          if (uri != null && (!uri.isTextual() || !uri.asText().startsWith("data:"))) return false;
-        }
-      }
-      return true;
-    } catch (JacksonException error) {
-      return false;
-    }
   }
 
   public record Preview(String revision, String file, int bytes, Instant publishedAt) {}
