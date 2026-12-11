@@ -96,7 +96,6 @@ public record WorldContract(
   public record Cave(
       Spot arrival,
       Altar altar,
-      long minStayMs,
       Checkpoint checkpoint,
       List<Spot> rests,
       double restReach,

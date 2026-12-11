@@ -16,7 +16,6 @@ import org.springframework.stereotype.Component;
 class WorldProgress {
 
   private static final long WHALE_MIN_STAY_MS = WorldContract.RULES.whale().minStayMs();
-  private static final long CAVE_MIN_STAY_MS = WorldContract.RULES.cave().minStayMs();
 
   private final WorldLobby lobby;
   private final CharacterService characters;
@@ -84,16 +83,13 @@ class WorldProgress {
     }
   }
 
-  NecklaceClaim claimNecklace(String playerId, Long userId, Long connectedAt, long now) {
+  NecklaceClaim claimNecklace(String playerId, Long userId) {
     if (userId == null) {
       return new NecklaceClaim(CaveClaim.GUEST, false);
     }
     CaveClaim where = lobby.checkAltar(playerId);
     if (where != CaveClaim.OK) {
       return new NecklaceClaim(where, false);
-    }
-    if (connectedAt == null || now - connectedAt < CAVE_MIN_STAY_MS) {
-      return new NecklaceClaim(CaveClaim.TOO_SOON, false);
     }
     try {
       boolean fresh = characters.grantReward(userId, CharacterCatalog.GOLD_NECKLACE);

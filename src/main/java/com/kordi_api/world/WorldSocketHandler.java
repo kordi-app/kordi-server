@@ -446,17 +446,15 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
   }
 
   /**
-   * 제단의 황금 목걸이를 가져갔다는 알림: 회원이 동굴에 충분히 머물렀고 지금 우주의 왕관을 쓰고 제단 위에 서 있으면 목걸이를 준다(바로 걸어 준다). 처음 얻었을 때만 그
-   * 사람에게 {@code {"t":"item"}}으로 알리고, 모습 변경은 {@link #onAppearanceChanged}가 채널에 퍼뜨린다. 비회원은 클라이언트가
-   * 브라우저에 기억한다.
+   * 제단의 황금 목걸이를 가져갔다는 알림. 우주의 왕관을 쓰고 다리를 건너 제단 위에 도착했으면 목걸이를 준다. 처음 얻었을 때만 그 사람에게 {@code
+   * {"t":"item"}}으로 알리고, 모습 변경은 {@link #onAppearanceChanged}가 채널에 퍼뜨린다. 비회원은 클라이언트가 브라우저에 기억한다.
    */
   private void takeNecklace(WebSocketSession session, String id) {
     var attributes = session.getAttributes();
     var claim =
         attributes.containsKey(CAVE_DONE)
             ? new WorldProgress.NecklaceClaim(CaveClaim.OK, false)
-            : progress.claimNecklace(
-                id, (Long) attributes.get(USER_ID), (Long) attributes.get(CONNECTED_AT), now());
+            : progress.claimNecklace(id, (Long) attributes.get(USER_ID));
     if (claim.result() == CaveClaim.OK) {
       attributes.put(CAVE_DONE, true);
     }

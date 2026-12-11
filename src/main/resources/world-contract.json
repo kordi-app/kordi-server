@@ -30,7 +30,6 @@
   "cave": {
     "arrival": { "x": 0, "z": 4 },
     "altar": { "x": 0, "z": -52, "reach": 3, "minY": 0.85 },
-    "minStayMs": 20000,
     "checkpoint": { "x": 0, "z": -38, "reach": 2.5 },
     "rests": [],
     "restReach": 1.6,

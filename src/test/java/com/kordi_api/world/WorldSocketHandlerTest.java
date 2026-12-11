@@ -365,6 +365,45 @@ class WorldSocketHandlerTest {
   }
 
   @Test
+  void necklaceIsGrantedOnceOnReachingTheAltarWithoutWaiting() throws Exception {
+    FakeSession member = new FakeSession("1.1.1.1", "walker", 3);
+    member.region = "cave";
+    handler.afterConnectionEstablished(member);
+    handler.handleTextMessage(
+        member,
+        new TextMessage(
+            json.writeValueAsString(Map.of("t", "auth", "ticket", tickets.issue(19L)))));
+    String id = idOf(member);
+    lobby.dress(id, new WorldLook("cream", CharacterCatalog.COSMIC_CROWN, "default", null, null));
+
+    // Cover the normal route from the cave entrance through the bridge checkpoint.
+    for (int step = 0; step <= 133; step++) {
+      double z = 4 - step * 0.4;
+      double y = z < -49 ? 0.6 : 0;
+      assertThat(lobby.move(id, new WorldMove(0.0, y, z, 0.0, null, null), 100 * step)).isTrue();
+    }
+
+    var claim = new TextMessage("{\"t\":\"cave\"}");
+    handler.handleTextMessage(member, claim);
+    assertThat(member.last("cave").path("reason").asString()).isEqualTo("altar");
+    assertThat(member.last("cave").path("retry").asBoolean()).isTrue();
+    assertThat(member.count("item")).isZero();
+
+    // The first reach on the next step is enough, even on a newly connected socket.
+    assertThat(lobby.move(id, new WorldMove(0.0, 0.9, -49.55, 0.0, null, null), 13_400)).isTrue();
+    given(characterService.grantReward(19L, CharacterCatalog.GOLD_NECKLACE)).willReturn(true);
+    handler.handleTextMessage(member, claim);
+    assertThat(member.last("cave").path("ok").asBoolean()).isTrue();
+    assertThat(member.last("item").path("item").asString())
+        .isEqualTo(CharacterCatalog.GOLD_NECKLACE);
+
+    handler.handleTextMessage(member, claim);
+    assertThat(member.last("cave").path("ok").asBoolean()).isTrue();
+    assertThat(member.count("item")).isEqualTo(1);
+    verify(characterService).grantReward(19L, CharacterCatalog.GOLD_NECKLACE);
+  }
+
+  @Test
   void 버전을_알리지_않은_옛_클라이언트에게는_자기_공_소식을_돌려주지_않는다() throws Exception {
     FakeSession old = connect("1.1.1.1", "old");
     FakeSession bob = connect("2.2.2.2", "bob", 2);
