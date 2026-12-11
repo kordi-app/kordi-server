@@ -1,6 +1,6 @@
-# Kordi 운영 배포 (단일 EC2)
+# Kordi 운영 배포 (단일 VM)
 
-EC2 한 대에서 `api`(Spring Boot) + `mysql` + `caddy`를 docker compose로 운영합니다.
+Linux VM 한 대에서 `api`(Spring Boot) + `mysql` + `caddy`를 Docker Compose로 운영합니다.
 이미지는 `main` 푸시 때 GitHub Actions가 `ghcr.io/kordi-app/kordi-api:latest`와 `:<커밋 SHA>`로 올립니다.
 Flyway가 api 기동 시 마이그레이션합니다.
 
@@ -11,6 +11,7 @@ Flyway가 api 기동 시 마이그레이션합니다.
 | `Caddyfile` | TLS + api 리버스 프록시 (`/ws/world` WebSocket 포함) |
 | `dc` | `docker compose` 래퍼. 배포된 태그(`.state/release.env`)를 자동 적용 |
 | `deploy.sh` | 백업 → pull → api 교체 → 헬스 대기 → 실패 시 자동 롤백 |
+| `install-auto-deploy.sh` | 같은 SSH 사용자로 실행하는 자동 배포용 systemd 타이머 설치 |
 | `backup.sh` / `crontab.example` | mysqldump → gzip → (선택) S3, 보관 개수 관리 |
 | `restore.sh` / `RESTORE.md` | 덤프 복구, 복구 훈련 절차 |
 
@@ -127,6 +128,33 @@ cd /opt/kordi
 ./dc ps
 ./dc logs -f --tail 200 api
 ./dc restart api
+```
+
+### GCP VM 자동 배포
+
+VM의 기존 배포 디렉터리(`deploy.sh`, `dc`, `.env`가 있는 곳)에서 설치합니다.
+GCP 브라우저 SSH로 설치 파일을 업로드하면 SSH 사용자의 홈에 저장됩니다.
+이미지를 읽을 권한이 있는 기존 SSH 사용자로 실행합니다. `sudo`는 설치기가 systemd 등록에만 사용합니다.
+
+```bash
+bash ~/install-auto-deploy.sh
+systemctl list-timers kordi-auto-deploy.timer
+sudo journalctl -u kordi-auto-deploy.service -n 30 --no-pager
+```
+
+타이머는 약 2분마다 서버 저장소의 `main` 커밋을 확인합니다. 현재 API의 커밋과 다르고 그 커밋의 이미지가 GHCR에 올라왔을 때만
+`deploy.sh <SHA>`로 배포합니다. CI가 아직 실행 중이거나 이미지 다운로드에 실패하면 다음 주기에 다시 확인합니다.
+`deploy.sh`까지 실행한 뒤 실패한 버전은 자동 재시도하지 않고 다음 커밋을 기다립니다.
+`.env`와 인바운드 SSH 설정은 그대로 둡니다.
+
+수동 배포 또는 롤백 전에는 타이머를 끄고 실행 중인 자동 배포가 끝났는지 확인합니다.
+타이머를 다시 켜면 현재 `main` SHA로 배포가 재개됩니다.
+
+```bash
+sudo systemctl disable --now kordi-auto-deploy.timer
+systemctl status kordi-auto-deploy.service --no-pager
+# 수동 작업 후 자동 배포를 다시 사용할 때
+sudo systemctl enable --now kordi-auto-deploy.timer
 ```
 
 ## 4. 롤백
