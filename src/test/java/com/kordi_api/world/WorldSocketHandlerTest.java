@@ -152,10 +152,10 @@ class WorldSocketHandlerTest {
   }
 
   @Test
-  void guestFittingsAreTransientSlotValidatedAndRateLimited() throws Exception {
+  void guestFittingsAreNeverPublished() throws Exception {
     FakeSession observer = connect("1.1.1.1", "observer");
     FakeSession guest = connect("2.2.2.2", "guest");
-    assertThat(observer.last("welcome").path("tailorSync").asBoolean()).isTrue();
+    assertThat(observer.last("welcome").has("tailorSync")).isFalse();
     handler.handleTextMessage(
         guest,
         new TextMessage(
@@ -167,10 +167,7 @@ class WorldSocketHandlerTest {
         new TextMessage(
             json.writeValueAsString(
                 Map.of("t", "tailor", "tailoring", Map.of("trinket", "pearl-collar")))));
-    assertThat(observer.last("look").path("tailoring").path("trinket").asString())
-        .isEqualTo("pearl-collar");
-    handler.handleTextMessage(guest, new TextMessage("{\"t\":\"tailor\",\"tailoring\":{}}"));
-    assertThat(observer.count("look")).isOne();
+    assertThat(observer.count("look")).isZero();
     handler.afterConnectionClosed(guest, CloseStatus.NORMAL);
     assertThat(connect("2.2.2.2", "guest").last("welcome").path("players").toString())
         .doesNotContain("pearl-collar");

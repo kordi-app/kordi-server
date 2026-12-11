@@ -33,7 +33,7 @@ class HarborHabitatTest {
                 .type())
         .isEqualTo("retracted");
     assertThat(ledger.basket).isEmpty();
-    ledger.coins = 3;
+    ledger.coins = HarborCatalog.BAIT_PRICE;
     ledger.apply(new HarborLedger.Action("buyBait", null, null, null, null), 6001, random);
     assertThat(
             ledger

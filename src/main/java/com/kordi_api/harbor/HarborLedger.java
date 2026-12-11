@@ -10,6 +10,7 @@ import java.util.random.RandomGenerator;
 
 /** Stored snapshot. Every change is applied under the account's database row lock. */
 public class HarborLedger {
+  static final long WALLET_LIMIT = 1_000_000_000L;
   public long coins;
   public boolean dispatchPaid;
   public Map<String, Integer> basket = new HashMap<>();
@@ -77,6 +78,12 @@ public class HarborLedger {
 
   private static long day(long now) {
     return Math.floorDiv(now + 9 * 3_600_000L, 86_400_000L);
+  }
+
+  private boolean credit(long amount) {
+    if (amount > WALLET_LIMIT - coins) return false;
+    coins += amount;
+    return true;
   }
 
   Receipt apply(Action a, long now, RandomGenerator random) {
@@ -157,8 +164,8 @@ public class HarborLedger {
         yield new Receipt("caught", fish.id(), null);
       }
       case "buyBait" -> {
-        if (coins < 3) yield Receipt.of("poor");
-        coins -= 3;
+        if (coins < HarborCatalog.BAIT_PRICE) yield Receipt.of("poor");
+        coins -= HarborCatalog.BAIT_PRICE;
         bait = Math.addExact(bait, 3);
         yield Receipt.of("baitBought");
       }
@@ -182,31 +189,33 @@ public class HarborLedger {
       case "claimTourney" -> {
         var round = tourney;
         if (round == null || now < round.end()) yield Receipt.of("stale");
-        tourney = null;
-        if (round.count() < 3 || Objects.equals(tourneyRewardDay, round.day()))
+        if (round.count() < 3 || Objects.equals(tourneyRewardDay, round.day())) {
+          tourney = null;
           yield Receipt.of("tourneyFinished");
+        }
         long reward = Math.min(18, round.count() * 2L);
-        coins = Math.addExact(coins, reward);
+        if (!credit(reward)) yield Receipt.of("walletFull");
+        tourney = null;
         tourneyRewardDay = round.day();
         yield new Receipt("tourneyReward", null, reward);
       }
       case "sell" -> {
         long value = HarborCatalog.value(basket);
         if (value == 0) yield Receipt.of("empty");
-        coins = Math.addExact(coins, value);
+        if (!credit(value)) yield Receipt.of("walletFull");
         basket.clear();
         yield new Receipt("sold", null, value);
       }
       case "dispatchBonus" -> {
         if (dispatchPaid) yield Receipt.of("dispatchClaimed");
+        if (!credit(6)) yield Receipt.of("walletFull");
         dispatchPaid = true;
-        coins = Math.addExact(coins, 6);
         yield new Receipt("dispatchPaid", null, 6L);
       }
       case "upgrade" -> {
         if (upgraded) yield Receipt.of("owned");
-        if (coins < 18) yield Receipt.of("poor");
-        coins -= 18;
+        if (coins < HarborCatalog.REEL_PRICE) yield Receipt.of("poor");
+        coins -= HarborCatalog.REEL_PRICE;
         upgraded = true;
         yield Receipt.of("bought");
       }

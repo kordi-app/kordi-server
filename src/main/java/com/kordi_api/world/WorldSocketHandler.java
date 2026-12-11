@@ -3,7 +3,6 @@ package com.kordi_api.world;
 import com.kordi_api.character.entity.CharacterCatalog;
 import com.kordi_api.character.service.AppearanceChanged;
 import com.kordi_api.character.service.CharacterService;
-import com.kordi_api.harbor.HarborCatalog;
 import com.kordi_api.harbor.HarborLookChanged;
 import com.kordi_api.harbor.HarborService;
 import com.kordi_api.user.entity.User;
@@ -37,7 +36,6 @@ import org.springframework.web.socket.adapter.NativeWebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 import org.springframework.web.util.UriComponentsBuilder;
 import tools.jackson.core.JacksonException;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -95,8 +93,6 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
 
   private static final String PLAYER_ID = "playerId";
   private static final String USER_ID = "userId";
-  private static final String GUEST_TAILOR_AT = "guestTailorAt";
-  private static final int GUEST_TAILOR_INTERVAL_MS = 300;
   private static final String CLIENT_IP = "clientIp";
   private static final String CONNECTED_AT = "connectedAt";
   private static final String LAST_SEEN = "lastSeen";
@@ -204,7 +200,6 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
     welcome.put("guestVisits", true);
     welcome.put("guestActivity", true);
     welcome.put("fishFx", true);
-    welcome.put("tailorSync", true);
     outbox.start(jsonMapper.writeValueAsString(welcome));
     for (WorldPlayer player : players) {
       WorldOutbox peer = sessions.get(player.id());
@@ -310,10 +305,7 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
         takeNecklace(session, id);
         return;
       }
-      if ("tailor".equals(type)) {
-        guestTailoring(session, id, node.path("tailoring"));
-        return;
-      }
+      if ("tailor".equals(type)) return; // Old clients may still send locally fitted items.
       if ("auth".equals(type)) {
         ticketService
             .redeem(node.path("ticket").asString(null))
@@ -501,8 +493,6 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
     } catch (RuntimeException e) {
       log.debug("[World] look load failed: {}", e.getMessage());
     }
-    // Authentication always replaces the transient guest fit, including when the member owns no
-    // gear.
     Map<String, String> tailoring = Map.of();
     try {
       tailoring = harborService.look(userId);
@@ -510,23 +500,6 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
       log.debug("[World] tailoring load failed: {}", e.getMessage());
     }
     lobby.tailor(playerId, tailoring).ifPresent(this::announceLook);
-  }
-
-  private void guestTailoring(WebSocketSession session, String playerId, JsonNode node) {
-    var attributes = session.getAttributes();
-    if (attributes.containsKey(USER_ID) || !node.isObject() || node.size() > 3) return;
-    long current = now();
-    if (attributes.get(GUEST_TAILOR_AT) instanceof Long previous
-        && current - previous < GUEST_TAILOR_INTERVAL_MS) return;
-    Map<String, String> look = new HashMap<>();
-    for (var entry : node.properties()) {
-      String slot = entry.getKey();
-      var item = entry.getValue();
-      if (!item.isString() || !HarborCatalog.matchesSlot(slot, item.asString())) return;
-      look.put(slot, item.asString());
-    }
-    attributes.put(GUEST_TAILOR_AT, current);
-    lobby.tailor(playerId, look).ifPresent(this::announceLook);
   }
 
   private void dress(String playerId, WorldLook look) {

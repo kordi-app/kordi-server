@@ -79,7 +79,7 @@ class HarborServiceIntegrationTest {
     Long user = player();
     when(locations.permits(eq(user), anyString(), nullable(String.class))).thenReturn(true);
     var sale = act("sell", null, null, null, null);
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 6; i++) {
       String id = UUID.randomUUID().toString();
       var cast = harbor.change(user, act("cast", "front", id, null, null)).ledger().cast;
       clock.set(cast.bite());
@@ -88,7 +88,7 @@ class HarborServiceIntegrationTest {
       assertThat(harbor.change(user, reel).receipt().type()).isEqualTo("stale");
     }
     long coins = harbor.change(user, sale).ledger().coins;
-    assertThat(coins).isGreaterThanOrEqualTo(14);
+    assertThat(coins).isGreaterThanOrEqualTo(36);
     assertThat(harbor.change(user, sale).receipt().type()).isEqualTo("empty");
     var order = act("buyFashion", null, null, "tide-sailor", null);
     try (var pool = Executors.newFixedThreadPool(2)) {
@@ -97,7 +97,7 @@ class HarborServiceIntegrationTest {
       assertThat(List.of(results.get(0).get(), results.get(1).get()))
           .containsExactlyInAnyOrder("owned", "bought");
     }
-    assertThat(harbor.get(user).ledger().coins).isEqualTo(coins - 12);
+    assertThat(harbor.get(user).ledger().coins).isEqualTo(coins - 36);
     assertThat(harbor.look(user)).containsEntry("garment", "tide-sailor");
     assertThat(harbor.get(player()).ledger().wardrobe.owned).isEmpty();
     harbor.change(user, act("removeFashion", null, null, null, "garment"));

@@ -6,6 +6,9 @@ import java.util.*;
 import java.util.function.ToDoubleFunction;
 
 public final class HarborCatalog {
+  static final int REEL_PRICE = 36;
+  static final int BAIT_PRICE = 6;
+
   private HarborCatalog() {}
 
   record Fish(String id, int price) {}
@@ -108,26 +111,26 @@ public final class HarborCatalog {
   private static final Map<String, Piece> PIECES = new HashMap<>();
 
   static {
-    piece("garment", "tide-sailor", 12);
-    piece("garment", "apricot-frock", 18);
-    piece("garment", "kelp-haori", 24);
-    piece("garment", "rain-slicker", 28);
-    piece("garment", "velvet-maestro", 38);
-    piece("garment", "cloud-cape", 48);
-    piece("garment", "lantern-kimono", 60);
-    piece("garment", "aurora-mantle", 80);
-    piece("headwear", "shell-bonnet", 10);
-    piece("headwear", "buoy-cap", 8);
-    piece("headwear", "koi-comb", 21);
-    piece("headwear", "brass-visor", 30);
-    piece("headwear", "orchid-fascinator", 36);
-    piece("headwear", "orrery-halo", 70);
-    piece("trinket", "pearl-collar", 9);
-    piece("trinket", "courier-satchel", 15);
-    piece("trinket", "tide-lantern", 27);
-    piece("trinket", "moth-wings", 55);
-    piece("trinket", "compass-pin", 18);
-    piece("trinket", "comet-ribbon", 45);
+    piece("garment", "tide-sailor", 36);
+    piece("garment", "apricot-frock", 54);
+    piece("garment", "kelp-haori", 72);
+    piece("garment", "rain-slicker", 84);
+    piece("garment", "velvet-maestro", 114);
+    piece("garment", "cloud-cape", 144);
+    piece("garment", "lantern-kimono", 180);
+    piece("garment", "aurora-mantle", 240);
+    piece("headwear", "shell-bonnet", 30);
+    piece("headwear", "buoy-cap", 24);
+    piece("headwear", "koi-comb", 63);
+    piece("headwear", "brass-visor", 90);
+    piece("headwear", "orchid-fascinator", 108);
+    piece("headwear", "orrery-halo", 210);
+    piece("trinket", "pearl-collar", 27);
+    piece("trinket", "courier-satchel", 45);
+    piece("trinket", "tide-lantern", 81);
+    piece("trinket", "moth-wings", 165);
+    piece("trinket", "compass-pin", 54);
+    piece("trinket", "comet-ribbon", 135);
   }
 
   private static void piece(String slot, String id, int price) {
