@@ -68,7 +68,7 @@ final class HarborSchools {
   }
 
   /** Deterministic counterpart to fishing-water.ts's open-water path. */
-  private static Shadow oceanPose(String site, Shadow home, long now) {
+  static Shadow oceanPose(String site, Shadow home, long now) {
     int seed = mix(home.x * 0x632be5ab ^ home.z * 0x9e3779b1);
     double w = Math.floorMod(now, 192_000L) / 192_000.0 * Math.PI * 2;
     double start = ((seed >>> 8) & 255) / 255.0 * Math.PI * 2;

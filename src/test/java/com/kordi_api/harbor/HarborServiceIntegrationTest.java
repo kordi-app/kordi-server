@@ -49,28 +49,33 @@ class HarborServiceIntegrationTest {
     var point = new Point(-.838, 53.733);
     when(locations.permits(user, "cast", "front", point)).thenReturn(true);
     clock.set(Instant.parse("2026-12-08T03:00:00Z").toEpochMilli());
-    var id = UUID.randomUUID().toString();
-    var cast =
-        harbor
-            .change(
-                user, new HarborLedger.Action("cast", "front", id, null, null, point, true, false))
-            .ledger()
-            .cast;
-    assertThat(cast.shadow()).isEqualTo("-1:13");
+    harbor.change(user, act("equipFood", null, null, "bottom", null));
+    assertThat(harbor.get(user).ledger().food).isEqualTo("bottom");
+    // A cast can legitimately be empty or lose the bait. Recast on a fresh school.
+    HarborLedger.Cast cast = null;
+    for (int attempt = 0; attempt < 60; attempt++) {
+      var cmd =
+          new HarborLedger.Action(
+              "cast", "front", UUID.randomUUID().toString(), null, null, point, true, false);
+      cast = harbor.change(user, cmd).ledger().cast;
+      if ("bite".equals(cast.encounter().outcome())) break;
+      clock.set(cast.end() + HarborSchools.COOLDOWN + 1);
+    }
+    assertThat(cast.encounter().outcome()).isEqualTo("bite");
+    String fish = cast.encounter().fish();
     assertThat(cast.target()).isEqualTo(point);
-    assertThat(cast.lure().x()).isCloseTo(-.8057696304118014, within(.000001));
-    assertThat(cast.lure().z()).isCloseTo(53.95102413130194, within(.000001));
+    assertThat(harbor.get(user).ledger().cast.encounter().fish()).isEqualTo(fish);
     clock.set(cast.bite());
-    var result = harbor.change(user, act("reel", "front", id, null, null));
-    assertThat(result.receipt().fish()).isEqualTo("pufferfish");
-    assertThat(result.ledger().shy).containsKey(cast.shadow());
-    var donate = act("donateFish", null, null, "pufferfish", null);
+    var reel = act("reel", "front", cast.id(), null, null);
+    assertThat(harbor.change(user, reel).receipt().fish()).isEqualTo(fish);
+    assertThat(harbor.change(user, reel).receipt().type()).isEqualTo("stale");
+    var donate = act("donateFish", null, null, fish, null);
     assertThat(harbor.change(user, donate).receipt().type()).isEqualTo("donatedFish");
     assertThat(harbor.change(user, donate).receipt().type()).isEqualTo("owned");
     var reopened = harbor.get(user).ledger();
-    assertThat(reopened.donated).containsExactly("pufferfish");
-    assertThat(reopened.basket).containsEntry("pufferfish", 0);
-    assertThat(reopened.discovered).containsEntry("pufferfish", 1);
+    assertThat(reopened.donated).containsExactly(fish);
+    assertThat(reopened.basket).containsEntry(fish, 0);
+    assertThat(reopened.discovered).containsEntry(fish, 1);
     assertThat(harbor.get(player()).ledger().donated).isEmpty();
   }
 
@@ -79,7 +84,8 @@ class HarborServiceIntegrationTest {
     Long user = player();
     when(locations.permits(eq(user), anyString(), nullable(String.class))).thenReturn(true);
     var sale = act("sell", null, null, null, null);
-    for (int i = 0; i < 6; i++) {
+    int price = HarborCatalog.item("tide-sailor").price();
+    while (HarborCatalog.value(harbor.get(user).ledger().basket) < price) {
       String id = UUID.randomUUID().toString();
       var cast = harbor.change(user, act("cast", "front", id, null, null)).ledger().cast;
       clock.set(cast.bite());
@@ -88,16 +94,22 @@ class HarborServiceIntegrationTest {
       assertThat(harbor.change(user, reel).receipt().type()).isEqualTo("stale");
     }
     long coins = harbor.change(user, sale).ledger().coins;
-    assertThat(coins).isGreaterThanOrEqualTo(36);
+    assertThat(coins).isGreaterThanOrEqualTo(price);
     assertThat(harbor.change(user, sale).receipt().type()).isEqualTo("empty");
-    var order = act("buyFashion", null, null, "tide-sailor", null);
+    assertThatThrownBy(
+            () -> harbor.change(user, act("buyFashion", null, null, "tide-sailor", null)))
+        .isInstanceOf(com.kordi_api.global.exception.CoreException.class);
+    assertThat(harbor.get(user).ledger().coins).isEqualTo(coins);
+    var order =
+        new HarborLedger.Action(
+            "buyFashion", null, null, "tide-sailor", null, null, null, null, price);
     try (var pool = Executors.newFixedThreadPool(2)) {
       Callable<String> click = () -> harbor.change(user, order).receipt().type();
       var results = pool.invokeAll(List.of(click, click));
       assertThat(List.of(results.get(0).get(), results.get(1).get()))
           .containsExactlyInAnyOrder("owned", "bought");
     }
-    assertThat(harbor.get(user).ledger().coins).isEqualTo(coins - 36);
+    assertThat(harbor.get(user).ledger().coins).isEqualTo(coins - price);
     assertThat(harbor.look(user)).containsEntry("garment", "tide-sailor");
     assertThat(harbor.get(player()).ledger().wardrobe.owned).isEmpty();
     harbor.change(user, act("removeFashion", null, null, null, "garment"));

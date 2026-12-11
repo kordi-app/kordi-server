@@ -4,63 +4,80 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.*;
 import java.util.function.ToDoubleFunction;
+import tools.jackson.databind.json.JsonMapper;
 
 public final class HarborCatalog {
-  static final int REEL_PRICE = 36;
-  static final int BAIT_PRICE = 6;
+  record BaitOffer(int price, int quantity) {}
+
+  record Economy(
+      Map<String, Integer> garment,
+      Map<String, Integer> headwear,
+      Map<String, Integer> trinket,
+      int reelPrice,
+      BaitOffer bait,
+      BaitOffer bulkBait) {}
+
+  static final Economy ECONOMY =
+      JsonMapper.builder()
+          .build()
+          .readValue(HarborCatalog.class.getResourceAsStream("/world-economy.json"), Economy.class);
 
   private HarborCatalog() {}
 
-  record Fish(String id, int price) {}
+  record Fish(String id) {
+    int price() {
+      return FishingEncounters.CATALOG.species().get(id).price();
+    }
+  }
 
   record Piece(String slot, int price) {}
 
   private static final List<Fish> NORTH =
       List.of(
-          new Fish("smelt", 6),
-          new Fish("wrasse", 10),
-          new Fish("amberjack", 16),
-          new Fish("cod", 9),
-          new Fish("halibut", 17),
-          new Fish("wolffish", 22),
-          new Fish("herring", 5),
-          new Fish("rockfish", 12),
-          new Fish("dogfish", 23),
-          new Fish("monkfish", 28),
-          new Fish("sardine", 5),
-          new Fish("mackerel", 11),
-          new Fish("haddock", 14),
-          new Fish("redSnapper", 19),
-          new Fish("atlanticSalmon", 24),
-          new Fish("seaRobin", 27),
-          new Fish("bluefinTuna", 36),
-          new Fish("swordfish", 45),
-          new Fish("oarfish", 55),
-          new Fish("coelacanth", 68));
+          new Fish("smelt"),
+          new Fish("wrasse"),
+          new Fish("amberjack"),
+          new Fish("cod"),
+          new Fish("halibut"),
+          new Fish("wolffish"),
+          new Fish("herring"),
+          new Fish("rockfish"),
+          new Fish("dogfish"),
+          new Fish("monkfish"),
+          new Fish("sardine"),
+          new Fish("mackerel"),
+          new Fish("haddock"),
+          new Fish("redSnapper"),
+          new Fish("atlanticSalmon"),
+          new Fish("seaRobin"),
+          new Fish("bluefinTuna"),
+          new Fish("swordfish"),
+          new Fish("oarfish"),
+          new Fish("coelacanth"));
   private static final List<Fish> FRONT =
       List.of(
-          new Fish("clownfish", 7),
-          new Fish("butterflyfish", 10),
-          new Fish("seahorse", 17),
-          new Fish("lionfish", 21),
-          new Fish("stingray", 25),
-          new Fish("pufferfish", 11),
-          new Fish("flyingfish", 13),
-          new Fish("needlefish", 8),
-          new Fish("parrotfish", 16),
-          new Fish("blueTang", 18),
-          new Fish("goby", 6),
-          new Fish("royalGramma", 12),
-          new Fish("triggerfish", 18),
-          new Fish("morayEel", 28),
-          new Fish("mahiMahi", 33),
-          new Fish("oceanSunfish", 40),
-          new Fish("hammerhead", 47),
-          new Fish("mantaRay", 54),
-          new Fish("sailfish", 59),
-          new Fish("whaleShark", 68));
+          new Fish("clownfish"),
+          new Fish("butterflyfish"),
+          new Fish("seahorse"),
+          new Fish("lionfish"),
+          new Fish("stingray"),
+          new Fish("pufferfish"),
+          new Fish("flyingfish"),
+          new Fish("needlefish"),
+          new Fish("parrotfish"),
+          new Fish("blueTang"),
+          new Fish("goby"),
+          new Fish("royalGramma"),
+          new Fish("triggerfish"),
+          new Fish("morayEel"),
+          new Fish("mahiMahi"),
+          new Fish("oceanSunfish"),
+          new Fish("hammerhead"),
+          new Fish("mantaRay"),
+          new Fish("sailfish"),
+          new Fish("whaleShark"));
   private static final List<Fish> STREAM =
-      List.of(new Fish("minnow", 5), new Fish("trout", 14), new Fish("crayfish", 19));
+      List.of(new Fish("minnow"), new Fish("trout"), new Fish("crayfish"));
   private static final List<Fish> SPECIES =
       java.util.stream.Stream.of(NORTH, FRONT, STREAM).flatMap(List::stream).toList();
   private static final Set<String> DAY =
@@ -111,26 +128,9 @@ public final class HarborCatalog {
   private static final Map<String, Piece> PIECES = new HashMap<>();
 
   static {
-    piece("garment", "tide-sailor", 36);
-    piece("garment", "apricot-frock", 54);
-    piece("garment", "kelp-haori", 72);
-    piece("garment", "rain-slicker", 84);
-    piece("garment", "velvet-maestro", 114);
-    piece("garment", "cloud-cape", 144);
-    piece("garment", "lantern-kimono", 180);
-    piece("garment", "aurora-mantle", 240);
-    piece("headwear", "shell-bonnet", 30);
-    piece("headwear", "buoy-cap", 24);
-    piece("headwear", "koi-comb", 63);
-    piece("headwear", "brass-visor", 90);
-    piece("headwear", "orchid-fascinator", 108);
-    piece("headwear", "orrery-halo", 210);
-    piece("trinket", "pearl-collar", 27);
-    piece("trinket", "courier-satchel", 45);
-    piece("trinket", "tide-lantern", 81);
-    piece("trinket", "moth-wings", 165);
-    piece("trinket", "compass-pin", 54);
-    piece("trinket", "comet-ribbon", 135);
+    ECONOMY.garment.forEach((id, price) -> piece("garment", id, price));
+    ECONOMY.headwear.forEach((id, price) -> piece("headwear", id, price));
+    ECONOMY.trinket.forEach((id, price) -> piece("trinket", id, price));
   }
 
   private static void piece(String slot, String id, int price) {
@@ -159,18 +159,13 @@ public final class HarborCatalog {
   }
 
   static Fish catchAt(String site, double roll) {
-    return draw(table(site), roll, f -> priceWeight(f.price));
-  }
-
-  // Same curve as fishing-catalog.ts. Expensive fish stay rare without vanishing from the pool.
-  private static double priceWeight(int price) {
-    return Math.pow(.9, Math.min(30, price)) * Math.pow(.95, Math.max(0, price - 30));
+    return draw(table(site), roll, f -> FishingEncounters.CATALOG.species().get(f.id).weight());
   }
 
   static int reelWindow(Fish fish, boolean upgraded) {
-    int price = fish == null ? 0 : fish.price;
-    int shave = price >= 58 ? 320 : price >= 42 ? 240 : price >= 31 ? 150 : price >= 24 ? 70 : 0;
-    return (upgraded ? 1900 : 1100) - shave;
+    int window =
+        fish == null ? 1100 : FishingEncounters.CATALOG.species().get(fish.id).legacyWindow();
+    return window + (upgraded ? 800 : 0);
   }
 
   static Fish seasonalAt(String site, double roll, long at) {
@@ -182,7 +177,11 @@ public final class HarborCatalog {
             .filter(f -> day ? !NIGHT.contains(f.id) : !DAY.contains(f.id))
             .toList();
     return draw(
-        available, roll, f -> priceWeight(f.price) * (cool == COOL.contains(f.id) ? 1.08 : 1));
+        available,
+        roll,
+        f ->
+            FishingEncounters.CATALOG.species().get(f.id).weight()
+                * (cool == COOL.contains(f.id) ? 1.08 : 1));
   }
 
   private static Fish draw(List<Fish> table, double roll, ToDoubleFunction<Fish> weight) {
@@ -196,6 +195,6 @@ public final class HarborCatalog {
   }
 
   static long value(Map<String, Integer> basket) {
-    return SPECIES.stream().mapToLong(f -> (long) basket.getOrDefault(f.id, 0) * f.price).sum();
+    return SPECIES.stream().mapToLong(f -> (long) basket.getOrDefault(f.id, 0) * f.price()).sum();
   }
 }

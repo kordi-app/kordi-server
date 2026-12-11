@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.kordi_api.world.HallFishingWater.Point;
 import java.time.Instant;
-import java.util.Map;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 
@@ -12,99 +11,133 @@ class HarborHabitatTest {
   private static final String LINE = "12345678-1234-1234-1234-123456789abc";
   private final Random random = new Random(4);
 
+  private final Random ordinary =
+      new Random(0) {
+        @Override
+        public double nextDouble() {
+          return .6;
+        }
+      };
+
+  private Point ahead(String site, int x, int z, long at) {
+    var pose = HarborSchools.oceanPose(site, HarborSchools.cell(x, z), at);
+    return new Point(
+        pose.point().x() + .1 * Math.sin(pose.facing()),
+        pose.point().z() + .1 * Math.cos(pose.facing()));
+  }
+
   @Test
-  void openWaterCanBeEmptyButBaitAttractsAFishWithoutTrustingTheClient() {
+  void baitBundlesChargeThePostedPriceAndRejectUnknownOffers() {
     var ledger = new HarborLedger();
-    var empty = new Point(52, 3);
-    assertThat(HarborSchools.find("stream", empty, false, Map.of(), 0)).isNull();
-    assertThat(HarborSchools.find("stream", new Point(51, 5), false, Map.of(), 0).point())
-        .isEqualTo(new Point(49.81470588235294, 5.264117647058823));
-    assertThat(
-            ledger
-                .apply(
-                    new HarborLedger.Action("cast", "stream", LINE, null, null, empty, true, false),
-                    0,
-                    random)
-                .type())
-        .isEqualTo("dry");
-    assertThat(
-            ledger
-                .apply(new HarborLedger.Action("reel", "stream", LINE, null, null), 6000, random)
-                .type())
-        .isEqualTo("retracted");
-    assertThat(ledger.basket).isEmpty();
-    ledger.coins = HarborCatalog.BAIT_PRICE;
-    ledger.apply(new HarborLedger.Action("buyBait", null, null, null, null), 6001, random);
-    assertThat(
-            ledger
-                .apply(
-                    new HarborLedger.Action("cast", "stream", LINE, null, null, empty, true, true),
-                    6002,
-                    random)
-                .type())
-        .isEqualTo("cast");
+    ledger.coins = 41;
+    var small = new HarborLedger.Action("buyBait", null, null, null, null, null, null, null, 9);
+    var bulk = new HarborLedger.Action("buyBait", null, null, "bulk", null, null, null, null, 32);
+    var invalid = new HarborLedger.Action("buyBait", null, null, "unknown", null);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> ledger.apply(invalid, 0, ordinary))
+        .isInstanceOf(com.kordi_api.global.exception.CoreException.class);
+    var stale = new HarborLedger.Action("buyBait", null, null, "bulk", null, null, null, null, 9);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> ledger.apply(stale, 0, ordinary))
+        .isInstanceOf(com.kordi_api.global.exception.CoreException.class);
+    assertThat(ledger.coins).isEqualTo(41);
+    assertThat(ledger.bait).isZero();
+    assertThat(ledger.apply(small, 0, ordinary).type()).isEqualTo("baitBought");
+    assertThat(ledger.coins).isEqualTo(32);
+    assertThat(ledger.bait).isEqualTo(3);
+    assertThat(ledger.apply(bulk, 1, ordinary).type()).isEqualTo("baitBought");
+    assertThat(ledger.coins).isZero();
+    assertThat(ledger.bait).isEqualTo(15);
+    assertThat(ledger.apply(bulk, 2, ordinary).type()).isEqualTo("poor");
+    assertThat(ledger.bait).isEqualTo(15);
+  }
+
+  @Test
+  void paidBaitCannotCreateAFishInEmptyWaterOrChargeTwice() {
+    var ledger = new HarborLedger();
+    ledger.bait = 3;
+    var miss =
+        new Random(0) {
+          @Override
+          public double nextDouble() {
+            return .9999;
+          }
+        };
+    var cast =
+        new HarborLedger.Action("cast", "stream", LINE, null, null, new Point(52, 3), true, true);
+    assertThat(ledger.apply(cast, 100, miss).type()).isEqualTo("dry");
+    assertThat(ledger.cast.encounter().outcome()).isEqualTo("empty");
+    assertThat(ledger.cast.end()).isEqualTo(2500);
+    assertThat(ledger.cast.lure()).isNull();
+    assertThat(ledger.apply(cast, 101, miss).type()).isEqualTo("stale");
     assertThat(ledger.bait).isEqualTo(2);
-    assertThat(ledger.cast.shadow()).isEqualTo("12:1");
-    assertThat(ledger.cast.lure()).isEqualTo(HarborSchools.cell(12, 1).point());
   }
 
   @Test
-  void aTerritoryYieldsTheSameSpeciesUntilItSwimsAway() {
-    var ledger = new HarborLedger();
-    var at = Instant.parse("2026-12-08T03:00:00Z").toEpochMilli();
-    var location = new Point(51, 5);
-    var cast = new HarborLedger.Action("cast", "stream", LINE, null, null, location, true, false);
-    assertThat(ledger.apply(cast, at, random).type()).isEqualTo("cast");
-    assertThat(ledger.cast.shadow()).isEqualTo("12:1");
-    long bite = ledger.cast.bite();
-    var reel = new HarborLedger.Action("reel", "stream", LINE, null, null);
-    assertThat(ledger.apply(reel, bite, random).fish()).isEqualTo("minnow");
-    assertThat(ledger.shy).containsEntry("12:1", bite + HarborSchools.COOLDOWN);
-    assertThat(ledger.apply(cast, bite + 1, random).type()).isEqualTo("dry");
-    assertThat(ledger.apply(cast, bite + HarborSchools.COOLDOWN, random).type()).isEqualTo("cast");
-    assertThat(ledger.cast.shadow()).isEqualTo("12:1");
-  }
-
-  @Test
-  void baitVisitorUsesTheSpeciesItsSilhouetteRepresents() {
+  void aTerritoryYieldsItsSavedSpeciesAndEntersCooldown() {
     var ledger = new HarborLedger();
     long at = Instant.parse("2026-12-08T03:00:00Z").toEpochMilli();
-    var target = new Point(52, 3);
-    ledger.bait = 1;
-    ledger.shy.put("12:1", at + 1000);
-    var cast = new HarborLedger.Action("cast", "stream", LINE, null, null, target, true, true);
-    assertThat(ledger.apply(cast, at, random).type()).isEqualTo("cast");
-    assertThat(ledger.cast.shadow()).isNull();
-    assertThat(ledger.cast.lure()).isEqualTo(target);
-    var expected = HarborSchools.baitSpecies("stream", target, at).id();
+    var cast =
+        new HarborLedger.Action(
+            "cast", "stream", LINE, null, null, ahead("stream", 12, 1, at), true, false);
+    assertThat(ledger.apply(cast, at, ordinary).type()).isEqualTo("cast");
+    var line = ledger.cast;
+    assertThat(line.shadow()).isEqualTo("12:1");
+    assertThat(line.encounter().fish())
+        .isEqualTo(HarborSchools.species("stream", line.shadow(), at).id());
     var reel = new HarborLedger.Action("reel", "stream", LINE, null, null);
-    assertThat(ledger.apply(reel, ledger.cast.bite(), random).fish()).isEqualTo(expected);
+    assertThat(ledger.apply(reel, line.bite(), random).fish()).isEqualTo(line.encounter().fish());
+    assertThat(ledger.shy).containsEntry(line.shadow(), line.bite() + HarborSchools.COOLDOWN);
+    assertThat(ledger.apply(reel, line.bite(), random).type()).isEqualTo("stale");
   }
 
   @Test
-  void seaGiantsMirrorClientShadowsAndPayMoreForShorterReelWindows() {
-    long hour = 1796781600000L;
-    assertThat(HarborSchools.species("front", -1, 13, 1796716800000L).id()).isEqualTo("mantaRay");
-    var whale = HarborSchools.species("front", 2, 17, hour);
-    assertThat(whale.id()).isEqualTo("whaleShark");
-    assertThat(HarborSchools.species("north", 7, -21, 1796749200000L).id()).isEqualTo("coelacanth");
-    assertThat(HarborCatalog.reelWindow(whale, false)).isEqualTo(780);
-    assertThat(HarborCatalog.reelWindow(whale, true)).isEqualTo(1580);
-    assertThat(HarborCatalog.value(Map.of("whaleShark", 1, "mantaRay", 1))).isEqualTo(122);
+  void theMerchantCreditsEachSpecialAtItsPostedPrice() {
+    var prices =
+        java.util.Map.of(
+            "swordfish",
+            90,
+            "hammerhead",
+            90,
+            "oarfish",
+            120,
+            "mantaRay",
+            120,
+            "sailfish",
+            150,
+            "coelacanth",
+            180,
+            "whaleShark",
+            180);
+    prices.forEach(
+        (id, amount) -> {
+          var ledger = new HarborLedger();
+          ledger.basket.put(id, 1);
+          var sell = new HarborLedger.Action("sell", null, null, null, null);
+          assertThat(ledger.apply(sell, 0, ordinary).coins()).isEqualTo(amount.longValue());
+          assertThat(ledger.apply(sell, 1, ordinary).type()).isEqualTo("empty");
+          assertThat(ledger.coins).isEqualTo(amount.longValue());
+        });
+  }
 
-    var target = new Point(9.351172377578024, 68.90776773359734);
+  @Test
+  void observingAWhaleYieldsOneRecordAndKeepsItsTradeValue() {
+    long at = 1796781600000L;
+    var target = ahead("front", 2, 17, at);
     var cast = new HarborLedger.Action("cast", "front", LINE, null, null, target, true, false);
+    var ledger = new HarborLedger();
+    ledger.apply(new HarborLedger.Action("equipFood", null, null, "plankton", null), at, ordinary);
+    ledger.apply(cast, at, ordinary);
+    assertThat(ledger.cast.encounter().outcome()).isEqualTo("observe");
+    assertThat(ledger.cast.encounter().food()).isEqualTo("plankton");
+    assertThat(ledger.cast.end() - ledger.cast.bite()).isBetween(1400L, 2100L);
     var reel = new HarborLedger.Action("reel", "front", LINE, null, null);
-    var landed = new HarborLedger();
-    assertThat(landed.apply(cast, hour, random).type()).isEqualTo("cast");
-    assertThat(landed.cast.shadow()).isEqualTo("2:17");
-    assertThat(landed.cast.end() - landed.cast.bite()).isEqualTo(780);
-    assertThat(landed.apply(reel, landed.cast.end(), random).fish()).isEqualTo("whaleShark");
-    assertThat(landed.basket).containsEntry("whaleShark", 1);
-    var missed = new HarborLedger();
-    missed.apply(cast, hour, random);
-    assertThat(missed.apply(reel, missed.cast.end() + 1, random).type()).isEqualTo("late");
-    assertThat(missed.basket).isEmpty();
+    assertThat(ledger.apply(reel, ledger.cast.end(), random).fish()).isEqualTo("whaleShark");
+    assertThat(
+            ledger
+                .apply(new HarborLedger.Action("sell", null, null, null, null), at + 5000, ordinary)
+                .coins())
+        .isEqualTo(180);
+    assertThat(ledger.coins).isEqualTo(180);
+    assertThat(ledger.apply(cast, at + 6000, ordinary).type()).isEqualTo("stale");
   }
 
   @Test

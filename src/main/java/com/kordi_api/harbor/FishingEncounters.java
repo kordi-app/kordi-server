@@ -1,0 +1,210 @@
+package com.kordi_api.harbor;
+
+import com.kordi_api.world.HallFishingWater;
+import com.kordi_api.world.HallFishingWater.Point;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.random.RandomGenerator;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Cast-time simulation. The client replays the saved route, it never chooses an account catch. */
+final class FishingEncounters {
+  private FishingEncounters() {}
+
+  static final Set<String> FOODS = Set.of("basic", "insect", "bottom", "minnow", "plankton");
+
+  record Species(
+      int price,
+      String habitat,
+      int legacyWindow,
+      double radius,
+      double speed,
+      double spook,
+      String behavior,
+      String food,
+      int grade,
+      double weight) {}
+
+  record Rule(
+      int pauseMin,
+      int pauseMax,
+      int tapsMin,
+      int tapsMax,
+      int windowMin,
+      int windowMax,
+      double steal) {}
+
+  record Catalog(int version, Map<String, Species> species, Map<String, Rule> behaviors) {}
+
+  record Encounter(
+      int version,
+      List<String> frightened,
+      String food,
+      String fish,
+      String outcome,
+      int notice,
+      int arrival,
+      Point via,
+      int[] taps) {}
+
+  static final Catalog CATALOG =
+      JsonMapper.builder()
+          .build()
+          .readValue(
+              FishingEncounters.class.getResourceAsStream("/fishing-encounters.json"),
+              Catalog.class);
+
+  private record Route(double distance, Point via) {}
+
+  private record Candidate(
+      String key, String fish, Point from, Route route, int notice, int travel) {}
+
+  private static double distance(Point a, Point b) {
+    return Math.hypot(a.x() - b.x(), a.z() - b.z());
+  }
+
+  private static boolean clear(String site, Point a, Point b) {
+    int steps = (int) Math.ceil(distance(a, b) / .25);
+    for (int i = 1; i <= steps; i++) {
+      double t = (double) i / steps;
+      if (!HallFishingWater.water(
+          site, new Point(a.x() + (b.x() - a.x()) * t, a.z() + (b.z() - a.z()) * t))) return false;
+    }
+    return true;
+  }
+
+  private static Route path(String site, Point a, Point b) {
+    if (clear(site, a, b)) return new Route(distance(a, b), null);
+    for (double bend : new double[] {.3, -.3}) {
+      var via =
+          new Point(
+              (a.x() + b.x()) / 2 - (b.z() - a.z()) * bend,
+              (a.z() + b.z()) / 2 + (b.x() - a.x()) * bend);
+      if (clear(site, a, via) && clear(site, via, b))
+        return new Route(distance(a, via) + distance(via, b), via);
+    }
+    return null;
+  }
+
+  private static int sample(int lo, int hi, RandomGenerator rng) {
+    return (int) Math.round(lo + (hi - lo) * (rng.nextDouble() + rng.nextDouble()) / 2);
+  }
+
+  static HarborLedger.Cast cast(
+      String id,
+      String site,
+      Point target,
+      long at,
+      String food,
+      boolean bait,
+      Map<String, Long> shy,
+      int streak,
+      boolean upgraded,
+      RandomGenerator rng) {
+    long school = HarborSchools.schoolTime(at);
+    String habitat = HallFishingWater.habitat(site, target);
+    var frightened = new ArrayList<String>();
+    Candidate best = null;
+    for (int x = (int) Math.floor((target.x() - 10) / 4);
+        x <= Math.floor((target.x() + 10) / 4);
+        x++) {
+      for (int z = (int) Math.floor((target.z() - 10) / 4);
+          z <= Math.floor((target.z() + 10) / 4);
+          z++) {
+        var home = HarborSchools.cell(x, z);
+        if (home == null
+            || distance(home.point(), target) > 10
+            || shy.getOrDefault(home.key(), 0L) > at
+            || !HallFishingWater.water(site, home.point())) continue;
+        String fish = HarborSchools.species(site, x, z, school).id();
+        Species p = CATALOG.species.get(fish);
+        double affinity =
+            food.equals("basic")
+                ? 1
+                : p.food.equals(food) ? (p.habitat.equals(habitat) ? 1.22 : 1.10) : .45;
+        double radius = p.radius * (bait ? 1.25 : 1);
+        double threshold = rng.nextDouble();
+        boolean startled = rng.nextDouble() < p.spook;
+        double speed = p.speed * (.9 + .2 * rng.nextDouble());
+        for (int notice = 0;
+            notice <= 2400 && (best == null || notice <= best.notice);
+            notice += 300) {
+          var pose = HarborSchools.oceanPose(site, home, at + notice);
+          double dx = target.x() - pose.point().x(), dz = target.z() - pose.point().z();
+          double reach = Math.hypot(dx, dz);
+          if (notice == 0 && reach < .6 && startled) {
+            frightened.add(home.key());
+            break;
+          }
+          boolean front = dx * Math.sin(pose.facing()) + dz * Math.cos(pose.facing()) >= 0;
+          double ratio = reach / (front ? radius : radius / 2);
+          if (ratio > 1
+              || threshold
+                  >= Math.min(
+                      .99, (.95 - 1.2 * Math.max(0, ratio - .5)) * affinity * (front ? 1 : .5)))
+            continue;
+          var route = path(site, pose.point(), target);
+          if (route == null) continue;
+          int travel = (int) Math.round(1000 * route.distance / speed);
+          if (travel > 4000) continue;
+          if (best == null
+              || notice < best.notice
+              || travel < best.travel
+              || (travel == best.travel && home.key().compareTo(best.key) < 0))
+            best = new Candidate(home.key(), fish, pose.point(), route, notice, travel);
+          break;
+        }
+      }
+    }
+    if (best == null)
+      return new HarborLedger.Cast(
+          id,
+          site,
+          at + 2400,
+          at + 2400,
+          at,
+          target,
+          null,
+          true,
+          null,
+          school,
+          true,
+          new Encounter(
+              CATALOG.version, frightened, food, null, "empty", 2400, 2400, null, new int[0]));
+    String style = CATALOG.species.get(best.fish).behavior;
+    Rule rule = CATALOG.behaviors.get(style);
+    int arrival = Math.max(860, best.notice + best.travel);
+    int pause = sample(rule.pauseMin, rule.pauseMax, rng);
+    long bite = at + arrival + pause;
+    boolean stolen = streak < 2 && rng.nextDouble() < rule.steal;
+    int count =
+        Math.min(
+            Math.max(1, pause / 220),
+            Math.max(stolen ? 1 : 0, sample(rule.tapsMin, rule.tapsMax, rng)));
+    int[] taps = new int[count];
+    for (int i = 0; i < count; i++)
+      taps[i] =
+          (int)
+              Math.round(
+                  pause / 2.0
+                      + ((count - 1) / 2.0 - i) * Math.max(220, (double) pause / (count + 1)));
+    String outcome = stolen ? "stolen" : style.equals("observe") ? "observe" : "bite";
+    var encounter =
+        new Encounter(
+            CATALOG.version,
+            frightened,
+            food,
+            best.fish,
+            outcome,
+            best.notice,
+            arrival,
+            best.route.via,
+            taps);
+    long end =
+        bite + (stolen ? 0 : sample(rule.windowMin, rule.windowMax, rng) + (upgraded ? 800 : 0));
+    return new HarborLedger.Cast(
+        id, site, bite, end, at, target, best.from, false, best.key, school, true, encounter);
+  }
+}

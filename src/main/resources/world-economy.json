@@ -1,0 +1,37 @@
+{
+  "garment": {
+    "tide-sailor": 200,
+    "apricot-frock": 410,
+    "kelp-haori": 680,
+    "rain-slicker": 850,
+    "velvet-maestro": 1350,
+    "cloud-cape": 1850,
+    "lantern-kimono": 2500,
+    "aurora-mantle": 12000
+  },
+  "headwear": {
+    "shell-bonnet": 240,
+    "buoy-cap": 150,
+    "koi-comb": 475,
+    "brass-visor": 850,
+    "orchid-fascinator": 1250,
+    "orrery-halo": 10800
+  },
+  "trinket": {
+    "pearl-collar": 190,
+    "courier-satchel": 400,
+    "tide-lantern": 1180,
+    "moth-wings": 3200,
+    "compass-pin": 720,
+    "comet-ribbon": 1950
+  },
+  "reelPrice": 600,
+  "bait": {
+    "price": 9,
+    "quantity": 3
+  },
+  "bulkBait": {
+    "price": 32,
+    "quantity": 12
+  }
+}

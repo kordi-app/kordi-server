@@ -4,6 +4,7 @@ import com.kordi_api.global.exception.CoreException;
 import com.kordi_api.global.exception.CoreExceptionCode;
 import com.kordi_api.world.HallFishingWater;
 import com.kordi_api.world.HallFishingWater.Point;
+import jakarta.annotation.Nullable;
 import jakarta.validation.constraints.*;
 import java.util.*;
 import java.util.random.RandomGenerator;
@@ -19,6 +20,9 @@ public class HarborLedger {
   public Set<String> models = new LinkedHashSet<>();
   public Map<String, Long> shy = new HashMap<>();
   public int bait;
+  public List<String> recentCasts = new ArrayList<>();
+  public String food = "basic";
+  public Map<String, Integer> baitLosses = new HashMap<>();
   public Tourney tourney;
   public Long tourneyRewardDay;
   public boolean upgraded;
@@ -41,7 +45,8 @@ public class HarborLedger {
       Boolean dry,
       String shadow,
       Long school,
-      Boolean hunt) {}
+      Boolean hunt,
+      FishingEncounters.Encounter encounter) {}
 
   public record Tourney(long end, int count, String site, long day) {}
 
@@ -53,7 +58,25 @@ public class HarborLedger {
       @Size(max = 10) String slot,
       Point target,
       Boolean hunt,
-      Boolean useBait) {
+      Boolean useBait,
+      @Nullable @Positive Integer quotedPrice) {
+    public Action(
+        String type,
+        String site,
+        String id,
+        String item,
+        String slot,
+        Point target,
+        Boolean hunt,
+        Boolean useBait) {
+      this(type, site, id, item, slot, target, hunt, useBait, null);
+    }
+
+    private void requireQuote(int price) {
+      if (!Objects.equals(quotedPrice, price))
+        throw new CoreException(CoreExceptionCode.DATA_CONFLICT);
+    }
+
     public Action(String type, String site, String id, String item, String slot) {
       this(type, site, id, item, slot, null, false, false);
     }
@@ -92,7 +115,12 @@ public class HarborLedger {
       case "cast" -> {
         if (!HarborCatalog.site(a.site()) || a.id() == null || !a.id().matches("[0-9a-fA-F-]{36}"))
           throw invalid();
-        if (cast != null && now <= cast.end()) yield Receipt.of("stale");
+        if (recentCasts.contains(a.id())
+            || (cast != null && (cast.id().equals(a.id()) || now <= cast.end())))
+          yield Receipt.of("stale");
+        if (recentCasts.size() >= 64) recentCasts.removeFirst();
+        recentCasts.add(a.id());
+        finishEncounter(cast, now);
         markShy(cast == null ? null : cast.shadow(), now);
         if (a.target() == null) {
           if (Boolean.TRUE.equals(a.hunt())) throw invalid();
@@ -109,50 +137,50 @@ public class HarborLedger {
                   false,
                   null,
                   null,
-                  false);
+                  false,
+                  null);
           yield Receipt.of("cast");
         }
         if (!HallFishingWater.water(a.site(), a.target())) throw invalid();
         boolean baited = Boolean.TRUE.equals(a.useBait()) && bait > 0;
-        var shadow = HarborSchools.find(a.site(), a.target(), baited, shy, now);
-        Point lure = shadow != null ? shadow.point() : baited ? a.target() : null;
-        boolean dry = lure == null;
         if (baited) bait--;
-        long bite = now + (dry ? 6500 : 3200 + random.nextInt(2201));
-        long school = HarborSchools.schoolTime(now);
-        var fish =
-            dry
-                ? null
-                : shadow != null
-                    ? HarborSchools.species(a.site(), shadow.x(), shadow.z(), school)
-                    : HarborSchools.baitSpecies(a.site(), a.target(), school);
         cast =
-            new Cast(
+            FishingEncounters.cast(
                 a.id(),
                 a.site(),
-                bite,
-                bite + HarborCatalog.reelWindow(fish, upgraded),
-                now,
                 a.target(),
-                lure,
-                dry,
-                shadow == null ? null : shadow.key(),
-                school,
-                true);
-        yield Receipt.of(dry ? "dry" : "cast");
+                now,
+                food,
+                baited,
+                shy,
+                baitLosses.getOrDefault(a.site(), 0),
+                upgraded,
+                random);
+        yield Receipt.of(Boolean.TRUE.equals(cast.dry()) ? "dry" : "cast");
+      }
+      case "equipFood" -> {
+        if (a.item() == null || !FishingEncounters.FOODS.contains(a.item())) throw invalid();
+        food = a.item();
+        yield Receipt.of("foodEquipped");
       }
       case "reel" -> {
         if (cast == null || !cast.id().equals(a.id()) || !cast.site().equals(a.site()))
           yield Receipt.of("stale");
         var current = cast;
         cast = null;
+        finishEncounter(current, now);
         markShy(current.shadow(), now);
         if (Boolean.TRUE.equals(current.dry())) yield Receipt.of("retracted");
         if (now < current.bite()) yield Receipt.of("early");
+        if (current.encounter() != null && "stolen".equals(current.encounter().outcome()))
+          yield Receipt.of("stolen");
         if (now > current.end()) yield Receipt.of("late");
-        var fish = catchFish(current, random);
-        basket.merge(fish.id(), 1, Math::addExact);
-        discovered.merge(fish.id(), 1, Math::addExact);
+        String fish =
+            current.encounter() != null
+                ? current.encounter().fish()
+                : catchFish(current, random).id();
+        basket.merge(fish, 1, Math::addExact);
+        discovered.merge(fish, 1, Math::addExact);
         if (current.lure() != null
             && tourney != null
             && tourney.site().equals(current.site())
@@ -161,12 +189,19 @@ public class HarborLedger {
             && current.started() >= tourney.end() - 180_000L) {
           tourney = new Tourney(tourney.end(), tourney.count() + 1, tourney.site(), tourney.day());
         }
-        yield new Receipt("caught", fish.id(), null);
+        yield new Receipt("caught", fish, null);
       }
       case "buyBait" -> {
-        if (coins < HarborCatalog.BAIT_PRICE) yield Receipt.of("poor");
-        coins -= HarborCatalog.BAIT_PRICE;
-        bait = Math.addExact(bait, 3);
+        var offer =
+            switch (a.item() == null ? "pack" : a.item()) {
+              case "pack" -> HarborCatalog.ECONOMY.bait();
+              case "bulk" -> HarborCatalog.ECONOMY.bulkBait();
+              default -> throw invalid();
+            };
+        a.requireQuote(offer.price());
+        if (coins < offer.price()) yield Receipt.of("poor");
+        coins -= offer.price();
+        bait = Math.addExact(bait, offer.quantity());
         yield Receipt.of("baitBought");
       }
       case "donateFish", "makeFishModel" -> {
@@ -214,8 +249,9 @@ public class HarborLedger {
       }
       case "upgrade" -> {
         if (upgraded) yield Receipt.of("owned");
-        if (coins < HarborCatalog.REEL_PRICE) yield Receipt.of("poor");
-        coins -= HarborCatalog.REEL_PRICE;
+        a.requireQuote(HarborCatalog.ECONOMY.reelPrice());
+        if (coins < HarborCatalog.ECONOMY.reelPrice()) yield Receipt.of("poor");
+        coins -= HarborCatalog.ECONOMY.reelPrice();
         upgraded = true;
         yield Receipt.of("bought");
       }
@@ -226,6 +262,7 @@ public class HarborLedger {
         boolean owns = wardrobe.owned.contains(a.item());
         if (buying && owns) yield Receipt.of("owned");
         if (!buying && !owns) yield Receipt.of("stale");
+        if (buying) a.requireQuote(piece.price());
         if (buying && coins < piece.price()) yield Receipt.of("poor");
         if (buying) {
           coins -= piece.price();
@@ -242,6 +279,18 @@ public class HarborLedger {
       }
       default -> throw invalid();
     };
+  }
+
+  private void finishEncounter(Cast line, long now) {
+    if (line == null
+        || line.encounter() == null
+        || now < line.bite()
+        || Boolean.TRUE.equals(line.dry())) return;
+    int losses =
+        "stolen".equals(line.encounter().outcome())
+            ? Math.min(2, baitLosses.getOrDefault(line.site(), 0) + 1)
+            : 0;
+    baitLosses.put(line.site(), losses);
   }
 
   private static HarborCatalog.Fish catchFish(Cast cast, RandomGenerator random) {
