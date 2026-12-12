@@ -54,6 +54,11 @@ public final class HarborCatalog {
           new Fish("swordfish"),
           new Fish("arcticChar"),
           new Fish("pollock"),
+          new Fish("capelin"),
+          new Fish("atkaMackerel"),
+          new Fish("sablefish"),
+          new Fish("lumpfish"),
+          new Fish("bonito"),
           new Fish("oarfish"),
           new Fish("coelacanth"));
   private static final List<Fish> FRONT =
@@ -78,6 +83,11 @@ public final class HarborCatalog {
           new Fish("mantaRay"),
           new Fish("moorishIdol"),
           new Fish("cardinalfish"),
+          new Fish("yellowTang"),
+          new Fish("emperorAngel"),
+          new Fish("sergeantMajor"),
+          new Fish("squirrelfish"),
+          new Fish("barracuda"),
           new Fish("sailfish"),
           new Fish("whaleShark"));
   private static final List<Fish> STREAM =
@@ -87,12 +97,43 @@ public final class HarborCatalog {
           new Fish("bitterling"),
           new Fish("catfish"),
           new Fish("mandarinFish"),
+          new Fish("stripedShiner"),
+          new Fish("darkChub"),
+          new Fish("ayu"),
+          new Fish("lenok"),
+          new Fish("cherrySalmon"),
+          new Fish("carp"),
+          new Fish("koi"),
+          new Fish("grassCarp"),
+          new Fish("silverCarp"),
+          new Fish("loach"),
+          new Fish("spinedLoach"),
+          new Fish("gudgeon"),
+          new Fish("perch"),
+          new Fish("bluegill"),
+          new Fish("bass"),
+          new Fish("snakehead"),
+          new Fish("riverEel"),
+          new Fish("bullhead"),
+          new Fish("icefish"),
+          new Fish("shiner"),
           new Fish("trout"),
           new Fish("crayfish"));
   private static final List<Fish> SPECIES =
       java.util.stream.Stream.of(NORTH, FRONT, STREAM).flatMap(List::stream).toList();
   private static final Set<String> DAY =
       Set.of(
+          "stripedShiner",
+          "ayu",
+          "cherrySalmon",
+          "koi",
+          "grassCarp",
+          "perch",
+          "bluegill",
+          "atkaMackerel",
+          "bonito",
+          "yellowTang",
+          "emperorAngel",
           "bitterling",
           "arcticChar",
           "moorishIdol",
@@ -114,6 +155,12 @@ public final class HarborCatalog {
           "whaleShark");
   private static final Set<String> NIGHT =
       Set.of(
+          "loach",
+          "snakehead",
+          "riverEel",
+          "bullhead",
+          "sablefish",
+          "squirrelfish",
           "catfish",
           "cardinalfish",
           "wolffish",
@@ -129,6 +176,13 @@ public final class HarborCatalog {
           "hammerhead");
   private static final Set<String> COOL =
       Set.of(
+          "lenok",
+          "cherrySalmon",
+          "icefish",
+          "capelin",
+          "atkaMackerel",
+          "sablefish",
+          "lumpfish",
           "arcticChar",
           "pollock",
           "smelt",

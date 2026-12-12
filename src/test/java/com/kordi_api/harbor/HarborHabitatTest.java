@@ -28,8 +28,8 @@ class HarborHabitatTest {
                 HarborSchools.cell(3, 13).point(),
                 FishingEncounters.CATALOG.species().get("blueTang")))
         .isFalse();
-    checkSplash("front", 3, 14, 1796788800000L, "seahorse", 13.7406320175, 56.8800602542);
-    checkSplash("stream", 10, -4, 1796709600000L, "crayfish", 42.1954276021, -15.0351647674);
+    checkSplash("front", 3, 14, 1796706000000L, "seahorse", 13.7699674623, 56.5010489579);
+    checkSplash("stream", 10, -4, 1796799600000L, "crayfish", 42.3022194567, -15.5165999384);
   }
 
   private void checkSplash(String site, int x, int z, long at, String id, double px, double pz) {
@@ -49,9 +49,9 @@ class HarborHabitatTest {
   @Test
   void eachSpeciesCanBeReeledOnceAndMeasuredOnTheServer() {
     var found = new java.util.HashSet<String>();
-    checkPier("stream", new Point(49, 0), 7, found);
-    checkPier("front", new Point(-2.5, 50.3), 22, found);
-    checkPier("north", new Point(16, -79.2), 22, found);
+    checkPier("stream", new Point(49, 0), 27, found);
+    checkPier("front", new Point(-2.5, 50.3), 27, found);
+    checkPier("north", new Point(16, -79.2), 27, found);
     assertThat(found)
         .containsExactlyInAnyOrderElementsOf(FishingEncounters.CATALOG.species().keySet());
   }
@@ -59,7 +59,8 @@ class HarborHabitatTest {
   private void checkPier(String site, Point pier, int total, java.util.Set<String> found) {
     int before = found.size();
     long start = Instant.parse("2026-12-08T00:10:00Z").toEpochMilli();
-    for (int hour = 0; hour < 4500 && found.size() - before < total; hour++) {
+    // Match the guest playtest horizon, including rare open-water schools.
+    for (int hour = 0; hour < 16000 && found.size() - before < total; hour++) {
       long at = start + hour * 3600000L;
       for (int x = (int) Math.floor((pier.x() - 10) / 4);
           x <= Math.floor((pier.x() + 10) / 4);
@@ -99,7 +100,7 @@ class HarborHabitatTest {
         }
       }
     }
-    assertThat(found.size() - before).isEqualTo(total);
+    assertThat(found.size() - before).as("%s caught %s", site, found).isEqualTo(total);
   }
 
   private Point ahead(String site, int x, int z, long at) {
@@ -164,7 +165,7 @@ class HarborHabitatTest {
   void waitingLineCanFindFishLaterWithoutAnotherCastOrBaitCharge() {
     var ledger = new HarborLedger();
     ledger.bait = 2;
-    long at = Instant.parse("2026-12-08T03:00:00Z").toEpochMilli();
+    long at = 1796702400000L;
     var cast =
         new HarborLedger.Action(
             "cast", "stream", LINE, null, null, ahead("stream", 12, 1, at), true, true, null, true);
@@ -196,7 +197,7 @@ class HarborHabitatTest {
   @Test
   void aTerritoryYieldsItsSavedSpeciesAndEntersCooldown() {
     var ledger = new HarborLedger();
-    long at = Instant.parse("2026-12-08T03:00:00Z").toEpochMilli();
+    long at = 1796702400000L;
     var cast =
         new HarborLedger.Action(
             "cast", "stream", LINE, null, null, ahead("stream", 12, 1, at), true, false);
@@ -224,7 +225,7 @@ class HarborHabitatTest {
 
   @Test
   void paidBaitCannotDrawFishIntoTheSurfOrSpawnAShallowManta() {
-    long at = 1799445600000L;
+    long at = 1797847200000L;
     var home = HarborSchools.cell(-1, 13);
     assertThat(HarborSchools.species("front", home.key(), at).id()).isEqualTo("mantaRay");
     double minShore = FishingEncounters.CATALOG.species().get("mantaRay").minShore();
