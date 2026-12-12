@@ -243,7 +243,7 @@ public class HarborLedger {
         food = a.item();
         yield Receipt.of("foodEquipped");
       }
-      case "reel" -> {
+      case "reel", "retract" -> {
         if (cast == null || !cast.id().equals(a.id()) || !cast.site().equals(a.site()))
           yield Receipt.of("stale");
         var current = cast;
@@ -255,6 +255,8 @@ public class HarborLedger {
         if (current.encounter() != null && "stolen".equals(current.encounter().outcome()))
           yield Receipt.of("stolen");
         if (now > current.end()) yield Receipt.of("late");
+        // A withdrawal requested before the displayed bite cannot turn into a catch in transit.
+        if ("retract".equals(a.type())) yield Receipt.of("retracted");
         String fish =
             current.encounter() != null
                 ? current.encounter().fish()

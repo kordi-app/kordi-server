@@ -12,9 +12,18 @@ import org.springframework.context.ApplicationEventPublisher;
 
 class HarborReelTimingTest {
   @ParameterizedTest
-  @CsvSource({"9999, early", "10000, caught", "11600, caught", "11800, caught", "11801, late"})
+  @CsvSource({
+    "reel,9999, early",
+    "reel,10000, caught",
+    "reel,11600, caught",
+    "reel,11800, caught",
+    "reel,11801, late",
+    "retract,9999,early",
+    "retract,10000,retracted",
+    "retract,11800,retracted"
+  })
   void comparesServerArrivalAgainstBothBoundariesEvenWhenTheAccountIsBusy(
-      long arrival, String outcome) {
+      String command, long arrival, String outcome) {
     var clock = new MutableClock();
     clock.set(arrival);
     var accounts = mock(HarborAccounts.class);
@@ -34,11 +43,12 @@ class HarborReelTimingTest {
         {"cast":{"id":"line","site":"north","bite":10000,"end":11800}}
         """);
 
-    var result = service.change(1L, new HarborLedger.Action("reel", "north", "line", null, null));
+    var result = service.change(1L, new HarborLedger.Action(command, "north", "line", null, null));
 
     assertThat(result.receipt().type()).isEqualTo(outcome);
     assertThat(result.receivedAt()).isEqualTo(arrival);
     assertThat(result.serverTime()).isEqualTo(arrival + 600);
     assertThat(result.ledger().cast).isNull();
+    if ("retract".equals(command)) assertThat(result.ledger().basket).isEmpty();
   }
 }

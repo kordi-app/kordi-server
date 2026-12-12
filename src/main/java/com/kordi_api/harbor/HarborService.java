@@ -58,7 +58,10 @@ public class HarborService {
     var previous = Map.copyOf(ledger.wardrobe.look);
     // A reel that reached us inside the window stays valid while it waits for the row lock.
     // Start a fresh cast when it is actually created so database work does not consume its wait.
-    long actionTime = "reel".equals(action.type()) ? receivedAt : clock.millis();
+    long actionTime =
+        "reel".equals(action.type()) || "retract".equals(action.type())
+            ? receivedAt
+            : clock.millis();
     var receipt = ledger.apply(action, actionTime, ThreadLocalRandom.current());
     account.setLedger(json.writeValueAsString(ledger));
     if (!previous.equals(ledger.wardrobe.look))
