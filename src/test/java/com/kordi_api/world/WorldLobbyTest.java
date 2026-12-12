@@ -222,6 +222,12 @@ class WorldLobbyTest {
     assertThat(lobby.ringBell(id, 17100000)).isPresent();
     assertThat(lobby.skyLeft(hall(1), 17101000)).isEqualTo(WorldLobby.SKY_OPEN_MS - 1000);
     assertThat(WorldClock.daylight(5400000 + WorldClock.DAY)).isTrue();
+    assertThat(
+            java.util.stream.IntStream.range(0, 38)
+                .filter(slot -> WorldClock.weather(slot * 900000L).equals("rain"))
+                .boxed()
+                .toList())
+        .containsExactly(2, 11, 21, 30);
     assertThat(WorldClock.feedingFactor("trout", "insect", 1800000)).isEqualTo(1.3);
     assertThat(WorldClock.feedingFactor("cod", "bottom", 3600000)).isEqualTo(1.12);
     assertThat(WorldClock.feedingFactor("smelt", "plankton", 900000)).isEqualTo(1.15);

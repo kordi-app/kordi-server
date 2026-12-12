@@ -133,4 +133,36 @@ class CourseTimerTest {
     }
     assertThat(timer.track("a", "clouds", -5.5, 19.0, 0, t + 400)).isEmpty();
   }
+
+  @Test
+  void 네_악기섬과_지휘대를_차례로_통과해야_완주한다() {
+    for (boolean skip : new boolean[] {true, false}) {
+      String id = "music" + skip;
+      timer.track(id, "symphony", -6, 0, 1, 0);
+      double x = -6, y = .8, z = 1;
+      long t = 400;
+      timer.track(id, "symphony", x, y, z, t);
+      for (double[] to :
+          new double[][] {
+            {8, 7.2, 1}, {0, 13.6, skip ? 1 : -4}, {-8, 20, 1}, {0, 26.4, 2}, {6, 32, 0}
+          }) {
+        for (int i = 1; i <= 16; i++) {
+          t += 320;
+          assertThat(
+                  timer.track(
+                      id,
+                      "symphony",
+                      x + (to[0] - x) * i / 16,
+                      y + (to[1] - y) * i / 16,
+                      z + (to[2] - z) * i / 16,
+                      t))
+              .isEmpty();
+        }
+        x = to[0];
+        y = to[1];
+        z = to[2];
+      }
+      assertThat(timer.track(id, "symphony", 7, 32.8, 0, t + 400).isPresent()).isEqualTo(!skip);
+    }
+  }
 }

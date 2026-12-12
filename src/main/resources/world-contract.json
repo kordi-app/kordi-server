@@ -1,7 +1,7 @@
 {
   "$comment": "Rules the piano world's server enforces and its client is built to. This exact file lives in both repos: server src/main/resources/world-contract.json and client src/widgets/piano-world/engine/world-contract.json. The client's CI fails when they differ; change both together.",
   "protocol": 3,
-  "regions": ["hall", "neon", "cathedral", "lounge", "clouds", "night", "ruins", "whale", "cave", "musicbox", "salon"],
+  "regions": ["hall", "neon", "cathedral", "lounge", "clouds", "night", "ruins", "lagoon", "clockwork", "symphony", "whale", "cave", "musicbox", "salon"],
   "emotes": ["wave", "clap", "dance", "sit"],
   "bounds": { "maxAbsX": 110, "maxAbsZ": 85, "maxY": 40 },
   "movement": { "maxHorizontalSpeed": 6, "maxRiseSpeed": 12, "burstSeconds": 0.6, "slack": 0.3, "journeyBurstSeconds": 3, "respawnReach": 1.5, "arrivalReach": 3 },
@@ -16,7 +16,18 @@
     "courses": {
       "clouds": { "goalY": 19.0, "minMillis": 15000 },
       "night": { "goalY": 17.3, "minMillis": 13000 },
-      "ruins": { "goalY": 24.8, "minMillis": 17000 }
+      "ruins": { "goalY": 24.8, "minMillis": 17000 },
+      "lagoon": { "goalY": 26.4, "minMillis": 15500, "summit": {"x": -8.6, "z": 0} },
+      "clockwork": { "goalY": 29.6, "minMillis": 15500, "summit": {"x": 9, "z": 0} },
+      "symphony": {
+        "goalY": 32.8, "minMillis": 19000, "summit": {"x": 9, "z": 0},
+        "islands": [
+          {"x": 8, "y": 7.2, "z": 1},
+          {"x": 0, "y": 13.6, "z": -4},
+          {"x": -8, "y": 20, "z": 1},
+          {"x": 0, "y": 26.4, "z": 2}
+        ]
+      }
     }
   },
   "warpStones": { "stones": ["plaza", "drums", "tower", "pipes", "falls"], "alwaysAwake": ["plaza"] },

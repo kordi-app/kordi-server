@@ -7,7 +7,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 코스 완주가 아닌 다른 방법으로 얻은 아이템 (예: 꿈의 바다에서 만난 달고래). 유저·아이템당 한 줄. */
+/** 월드에서 획득한 아이템 (예: 꿈의 바다에서 만난 달고래). 유저·아이템당 한 줄. */
 @Entity
 @Table(
     name = "character_unlocks",

@@ -2,8 +2,6 @@ package com.kordi_api.world;
 
 import com.kordi_api.character.entity.CharacterCatalog;
 import com.kordi_api.character.service.CharacterService;
-import com.kordi_api.course.dto.CourseResult;
-import com.kordi_api.course.service.CourseRecordService;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -19,7 +17,6 @@ class WorldProgress {
 
   private final WorldLobby lobby;
   private final CharacterService characters;
-  private final CourseRecordService records;
 
   enum WhaleClaim {
     UNAVAILABLE,
@@ -100,11 +97,13 @@ class WorldProgress {
     }
   }
 
-  Optional<CourseResult> finishCourse(Long userId, CourseTimer.Finish finish) {
+  Optional<String> finishCourse(Long userId, CourseTimer.Finish finish) {
+    if (userId == null) return Optional.empty();
     try {
-      return Optional.of(records.finish(userId, finish.course(), finish.millis()));
+      return CharacterCatalog.rewardHatOf(finish.course())
+          .filter(hat -> characters.grantReward(userId, hat));
     } catch (RuntimeException e) {
-      log.warn("[World] course record failed: {}", e.getMessage());
+      log.warn("[World] course reward failed: {}", e.getMessage());
       return Optional.empty();
     }
   }

@@ -49,6 +49,7 @@ public class CourseTimer {
     boolean touchedFloor;
 
     boolean valid;
+    int visited;
 
     Run(MovementBudget budget) {
       this.budget = budget;
@@ -88,6 +89,7 @@ public class CourseTimer {
         run.touchedFloor = false;
         run.startedAt = now;
         run.valid = true;
+        run.visited = 0;
         run.budget.refill();
       }
       return Optional.empty();
@@ -95,6 +97,19 @@ public class CourseTimer {
     if (!plausible) {
       run.valid = false;
     }
+    var goal = WorldContract.RULES.course().courses().get(region);
+    if (goal.islands() != null && run.visited < goal.islands().size()) {
+      var island = goal.islands().get(run.visited);
+      // 위치가 도착하는 간격과 발끝이 가장자리에 걸치는 경우까지 허용한다.
+      if (Math.abs(x - island.x()) <= 1.6
+          && Math.abs(z - island.z()) <= 1.6
+          && Math.abs(y - island.y()) <= .38) run.visited++;
+      return Optional.empty();
+    }
+    if (goal.summit() != null
+        && (Math.abs(x - goal.summit().x()) > 3.25
+            || Math.abs(z - goal.summit().z()) > 2.55
+            || y > goal.goalY() + .15)) return Optional.empty();
     if (y < course.get().goalY() - GOAL_TOLERANCE) {
       return Optional.empty();
     }

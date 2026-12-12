@@ -17,7 +17,10 @@ public enum Course {
   /** 22칸, 0.75씩 상승 → 골 0.8 + 22 × 0.75 */
   NIGHT("night"),
   /** 폭풍의 신전: 30칸, 0.8씩 상승 → 골 0.8 + 30 × 0.8. 오르내리는 발판·종 발판·용의 불길 때문에 기다려야 하는 구간이 있다 */
-  RUINS("ruins");
+  RUINS("ruins"),
+  LAGOON("lagoon"),
+  CLOCKWORK("clockwork"),
+  SYMPHONY("symphony");
 
   private final String region;
   private final double goalY;

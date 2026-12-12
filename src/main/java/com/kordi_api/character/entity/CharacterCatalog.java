@@ -21,7 +21,17 @@ public final class CharacterCatalog {
   public static final Set<String> BODIES =
       Set.of("cream", "sky", "pink", "mint", "lemon", "lilac", "cocoa");
   public static final Set<String> HATS =
-      Set.of("crown", "star-crown", "flame-crown", "ribbon", "beret", "headphones", "flower");
+      Set.of(
+          "crown",
+          "star-crown",
+          "flame-crown",
+          "tide-crown",
+          "chrono-crown",
+          "maestro-crown",
+          "ribbon",
+          "beret",
+          "headphones",
+          "flower");
   public static final Set<String> FACES = Set.of("default", "smile", "sparkle", "sleepy");
 
   /** 우주의 왕관(밤 코스 보상)을 쓰고 들어가야 보이는, 별이 잠든 동굴 제단의 황금 목걸이 */
@@ -45,7 +55,19 @@ public final class CharacterCatalog {
 
   /** 보상 모자: 이 코스를 완주해야 쓸 수 있다 */
   public static final Map<String, Course> REWARD_HATS =
-      Map.of("crown", Course.CLOUDS, "star-crown", Course.NIGHT, "flame-crown", Course.RUINS);
+      Map.of(
+          "crown",
+          Course.CLOUDS,
+          "star-crown",
+          Course.NIGHT,
+          "flame-crown",
+          Course.RUINS,
+          "tide-crown",
+          Course.LAGOON,
+          "chrono-crown",
+          Course.CLOCKWORK,
+          "maestro-crown",
+          Course.SYMPHONY);
 
   public static Optional<String> rewardHatOf(Course course) {
     return REWARD_HATS.entrySet().stream()

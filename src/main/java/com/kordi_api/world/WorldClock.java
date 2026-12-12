@@ -6,8 +6,8 @@ public final class WorldClock {
 
   public static final long DAY = 21_600_000L;
   private static final String[] FORECAST = {
-    "clear", "wind", "rain", "clear", "fog", "clear", "rain", "wind", "clear", "fog", "wind",
-    "clear", "rain"
+    "clear", "wind", "rain", "clear", "fog", "clear", "clear", "wind", "clear", "fog", "wind",
+    "rain", "clear", "clear", "wind", "clear", "fog", "clear", "wind"
   };
 
   public static boolean daylight(long at) {

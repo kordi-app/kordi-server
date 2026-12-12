@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 import com.kordi_api.character.service.CharacterService;
-import com.kordi_api.course.service.CourseRecordService;
 import com.kordi_api.global.store.InMemoryExpiringStoreFactory;
 import com.kordi_api.harbor.HarborService;
 import com.kordi_api.user.repository.UserRepository;
@@ -27,7 +26,6 @@ class WorldSocketWiringTest {
         .withBean(Clock.class, Clock::systemDefaultZone)
         .withBean(InMemoryExpiringStoreFactory.class)
         .withBean(WorldTicketService.class)
-        .withBean(CourseRecordService.class, () -> mock(CourseRecordService.class))
         .withBean(CharacterService.class, () -> mock(CharacterService.class))
         .withBean(UserRepository.class, () -> mock(UserRepository.class))
         .withBean(HarborService.class, () -> mock(HarborService.class))

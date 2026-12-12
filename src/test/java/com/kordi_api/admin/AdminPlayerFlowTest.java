@@ -407,7 +407,7 @@ class AdminPlayerFlowTest {
         .andExpect(jsonPath("$.data.records.quiz.length()").value(1))
         .andExpect(jsonPath("$.data.records.quiz[0].score").value(820))
         .andExpect(jsonPath("$.data.records.adventure.score").value(1500))
-        .andExpect(jsonPath("$.data.records.courses[0].course").value("NIGHT"))
+        .andExpect(jsonPath("$.data.records.courses").doesNotExist())
         .andExpect(jsonPath("$.data.records.accompaniment[0].bestOnTime").value(3))
         .andExpect(jsonPath("$.data.records.reading[0].completed").value(true))
         .andExpect(jsonPath("$.data.records.reading[0].onTime").value(1))

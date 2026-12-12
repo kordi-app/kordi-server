@@ -547,7 +547,7 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
         });
   }
 
-  /** 점프 코스에서는 위치로 기록을 재고, 완주하면 결과를 그 사람에게만 알려준다. */
+  /** 점프 코스에서는 위치로 완주를 검증하고 새 보상을 그 사람에게만 알려준다. */
   private void timeCourse(WebSocketSession rawSession, String id, WorldMove move, long now) {
     String region = lobby.channelOf(id).map(WorldLobby.ChannelKey::region).orElse(null);
     double y = move.y() == null ? 0 : move.y();
@@ -568,11 +568,7 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
               var payload = new HashMap<String, Object>();
               payload.put("t", "record");
               payload.put("course", finish.course().region());
-              payload.put("ms", result.timeMs());
-              payload.put("best", result.bestMs());
-              payload.put("rank", result.rank());
-              payload.put("saved", result.saved());
-              payload.put("reward", result.reward());
+              payload.put("reward", result);
               outbox.offer(jsonMapper.writeValueAsString(payload));
             });
   }

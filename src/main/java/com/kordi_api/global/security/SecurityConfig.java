@@ -49,7 +49,6 @@ public class SecurityConfig {
     "/api/auth/**",
     "/api/users/check-nickname",
     "/api/rankings/**",
-    "/api/course-rankings",
     "/api/adventure/rankings",
     "/health-check",
     // actuator: only health (status only, no details) and info are exposed at all

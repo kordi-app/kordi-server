@@ -11,7 +11,6 @@ import com.kordi_api.character.dto.AppearanceDto;
 import com.kordi_api.character.dto.CharacterResponse;
 import com.kordi_api.character.entity.CharacterCatalog;
 import com.kordi_api.character.service.CharacterService;
-import com.kordi_api.course.service.CourseRecordService;
 import com.kordi_api.global.store.InMemoryExpiringStoreFactory;
 import com.kordi_api.harbor.HarborLookChanged;
 import com.kordi_api.harbor.HarborService;
@@ -64,7 +63,7 @@ class WorldSocketHandlerTest {
             lobby,
             new CourseTimer(),
             tickets,
-            new WorldProgress(lobby, characterService, mock(CourseRecordService.class)),
+            new WorldProgress(lobby, characterService),
             characterService,
             limiter,
             json,

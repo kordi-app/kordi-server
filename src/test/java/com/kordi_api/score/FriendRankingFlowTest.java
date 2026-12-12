@@ -6,9 +6,6 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.kordi_api.course.entity.Course;
-import com.kordi_api.course.entity.CourseRecord;
-import com.kordi_api.course.repository.CourseRecordRepository;
 import com.kordi_api.friendship.entity.Friendship;
 import com.kordi_api.friendship.repository.FriendshipRepository;
 import com.kordi_api.quiz.entity.Difficulty;
@@ -40,7 +37,6 @@ class FriendRankingFlowTest {
   @Autowired UserRepository userRepository;
   @Autowired FriendshipRepository friendshipRepository;
   @Autowired QuizBestScoreRepository bestRepository;
-  @Autowired CourseRecordRepository courseRecordRepository;
   @Autowired JsonMapper json;
 
   private MockMvc mvc;
@@ -71,7 +67,6 @@ class FriendRankingFlowTest {
     for (User u : List.of(me, sentFriend, receivedFriend, pending, stranger)) {
       // the stranger has the best score / time, then pending, ... me last
       bestRepository.save(QuizBestScore.first(u, Difficulty.HARD, 100 + i * 100, 1, 10, at));
-      courseRecordRepository.save(CourseRecord.first(u, Course.RUINS, 90_000 - i * 1_000, at));
       i++;
     }
 
@@ -84,15 +79,6 @@ class FriendRankingFlowTest {
     assertThat(best.get("correctCount").asInt()).isEqualTo(1);
     assertThat(best.get("totalCount").asInt()).isEqualTo(10);
     assertThat(best.get("profileImageUrl").asString())
-        .isEqualTo(receivedFriend.getProfileImageUrl());
-
-    JsonNode course =
-        body(get("/api/course-rankings").param("course", "ruins").param("scope", "FRIENDS"), me);
-    assertThat(course.findValuesAsString("nickname"))
-        .containsExactly(receivedFriend.getNickname(), sentFriend.getNickname(), me.getNickname());
-    assertThat(course.get(0).get("rank").asInt()).isEqualTo(1);
-    assertThat(course.get(0).get("timeMs").asLong()).isEqualTo(88_000L);
-    assertThat(course.get(0).get("profileImageUrl").asString())
         .isEqualTo(receivedFriend.getProfileImageUrl());
 
     // a stranger's friends view holds only themselves
@@ -112,8 +98,6 @@ class FriendRankingFlowTest {
   @Test
   void 친구_범위는_로그인이_필요하다() throws Exception {
     mvc.perform(get("/api/rankings").param("difficulty", "EASY").param("scope", "FRIENDS"))
-        .andExpect(status().isUnauthorized());
-    mvc.perform(get("/api/course-rankings").param("course", "clouds").param("scope", "FRIENDS"))
         .andExpect(status().isUnauthorized());
   }
 

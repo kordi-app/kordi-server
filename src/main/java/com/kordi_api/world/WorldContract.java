@@ -75,7 +75,11 @@ public record WorldContract(
       Map<String, CourseGoal> courses) {}
 
   /** 코스 하나: 골 발판 높이와 사람이 낼 수 있는 최소 기록 */
-  public record CourseGoal(double goalY, long minMillis) {}
+  public record Summit(double x, double z) {}
+
+  public record Island(double x, double y, double z) {}
+
+  public record CourseGoal(double goalY, long minMillis, Summit summit, List<Island> islands) {}
 
   public record Spot(double x, double z) {}
 

@@ -23,10 +23,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/**
- * 캐릭터 꾸미기. 보상 모자를 가졌는지는 따로 저장하지 않고 코스 기록에서 본다: 그 코스의 기록이 있으면(= 서버가 잰 완주를 한 적이 있으면) 열린 것. 코스와 상관없이
- * 얻는 아이템(펫, 보상 액세서리)만 character_unlocks에 남긴다.
- */
+/** 기존 코스 기록과 character_unlocks 양쪽에서 보상 소유 여부를 판정한다. */
 @Service
 @RequiredArgsConstructor
 public class CharacterService {
@@ -70,40 +67,19 @@ public class CharacterService {
     return new CharacterResponse(toDto(appearance), unlocked);
   }
 
-  /**
-   * 코스를 처음 완주했을 때: 그 보상 모자를 바로 씌운다. 코스 기록이 저장된 같은 트랜잭션 안에서 호출된다.
-   *
-   * @return 새로 열린 보상 아이템
-   */
-  @Transactional
-  public String grantReward(User user, Course course) {
-    String hat = CharacterCatalog.rewardHatOf(course).orElse(null);
-    if (hat == null) {
-      return null;
-    }
-    CharacterAppearance appearance =
-        appearanceRepository
-            .findForUpdate(user.getId())
-            .orElseGet(() -> appearanceRepository.save(CharacterAppearance.defaultFor(user)));
-    appearance.wear(hat);
-    events.publishEvent(new AppearanceChanged(user.getId(), toDto(appearance)));
-    return hat;
-  }
-
-  /**
-   * 숨겨진 곳에서 얻는 보상(펫, 보상 액세서리)을 처음 얻었을 때: 기록을 남기고 바로 데리고 다니게(걸치게) 한다. 이미 가졌으면 아무것도 하지 않는다. 두 소켓이 동시에
-   * 받아도 유니크 제약에 걸린 쪽은 {@link RecordWriter}가 다시 실행해 "이미 가짐"으로 끝난다.
-   *
-   * @return 이번에 새로 얻었으면 true
-   */
+  /** 처음 획득한 보상만 저장하고 바로 착용한다. */
   public boolean grantReward(Long userId, String item) {
     boolean pet = CharacterCatalog.PETS.contains(item);
-    if (!pet && !CharacterCatalog.REWARD_ACCESSORIES.contains(item)) {
+    Course course = CharacterCatalog.REWARD_HATS.get(item);
+    if (course == null && !pet && !CharacterCatalog.REWARD_ACCESSORIES.contains(item)) {
       throw new IllegalArgumentException("unknown reward: " + item);
     }
     return recordWriter.write(
         () -> {
-          if (unlockRepository.existsByUserIdAndItem(userId, item)) {
+          // 이전 버전에서 획득한 왕관도 다시 씌우지 않는다.
+          if (unlockRepository.existsByUserIdAndItem(userId, item)
+              || (course != null
+                  && courseRecordRepository.findCoursesByUserId(userId).contains(course))) {
             return false;
           }
           User user = findUser(userId);
@@ -114,6 +90,8 @@ public class CharacterService {
                   .orElseGet(() -> appearanceRepository.save(CharacterAppearance.defaultFor(user)));
           if (pet) {
             appearance.adopt(item);
+          } else if (course != null) {
+            appearance.wear(item);
           } else {
             appearance.wearAccessory(item);
           }

@@ -6,8 +6,6 @@ import com.kordi_api.accompaniment.PopReadingController.Outcome;
 import com.kordi_api.accompaniment.PopReadingController.Stage;
 import com.kordi_api.accompaniment.PopReadingService;
 import com.kordi_api.adventure.repository.AdventureRecordRepository;
-import com.kordi_api.course.entity.Course;
-import com.kordi_api.course.repository.CourseRecordRepository;
 import com.kordi_api.quiz.entity.Difficulty;
 import com.kordi_api.review.repository.ChordReviewRepository;
 import com.kordi_api.score.repository.QuizBestScoreRepository;
@@ -27,7 +25,6 @@ import org.springframework.stereotype.Service;
 public class AdminPlayerRecords {
   private final QuizBestScoreRepository quiz;
   private final AdventureRecordRepository adventure;
-  private final CourseRecordRepository courses;
   private final AccompanimentProgressService accompaniment;
   private final PopReadingService reading;
   private final ChordReviewRepository reviews;
@@ -57,11 +54,6 @@ public class AdminPlayerRecords {
                     new AdventureBest(
                         r.getScore(), r.getDefeated(), r.getDurationMs(), r.getAchievedAt()))
             .orElse(null);
-    var courseBest =
-        courses.findAllByUserId(id).stream()
-            .map(r -> new CourseBest(r.getCourse(), r.getTimeMs(), r.getAchievedAt()))
-            .sorted(Comparator.comparing(CourseBest::course))
-            .toList();
     var practice =
         accompaniment.findAll(id).stream()
             .sorted(
@@ -100,13 +92,12 @@ public class AdminPlayerRecords {
     var review =
         new ReviewProgress(summary.getTracked(), summary.getDue(), summary.getLastSeenAt());
     return new PlayerRecords(
-        quizBest, adventureBest, courseBest, practice, checks, recentQuiz, review, warp.awake(id));
+        quizBest, adventureBest, practice, checks, recentQuiz, review, warp.awake(id));
   }
 
   public record PlayerRecords(
       List<QuizBest> quiz,
       @Nullable AdventureBest adventure,
-      List<CourseBest> courses,
       List<AccompanimentProgressResponse> accompaniment,
       List<ReadingCheck> reading,
       List<QuizAttempt> recentQuiz,
@@ -126,8 +117,6 @@ public class AdminPlayerRecords {
   public record ReviewProgress(long tracked, long due, @Nullable Instant lastSeenAt) {}
 
   public record AdventureBest(int score, int defeated, long durationMs, Instant achievedAt) {}
-
-  public record CourseBest(Course course, long timeMs, Instant achievedAt) {}
 
   public record ReadingCheck(
       Stage stage, Instant startedAt, boolean completed, int onTime, int measures) {}
