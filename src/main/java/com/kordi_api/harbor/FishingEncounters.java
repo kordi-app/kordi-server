@@ -60,7 +60,8 @@ final class FishingEncounters {
       int notice,
       int arrival,
       Point via,
-      int[] taps) {}
+      int[] taps,
+      Boolean baited) {}
 
   static final Catalog CATALOG =
       JsonMapper.builder()
@@ -117,6 +118,94 @@ final class FishingEncounters {
       int streak,
       boolean upgraded,
       RandomGenerator rng) {
+    return scan(id, site, target, at, food, bait, shy, streak, upgraded, rng, at, false);
+  }
+
+  static HarborLedger.Cast waiting(
+      String id,
+      String site,
+      Point target,
+      long started,
+      String food,
+      boolean bait,
+      long next,
+      List<String> frightened) {
+    int delay = Math.toIntExact(next - started);
+    // Release abandoned lines when the angler leaves the panel and stops checking.
+    return new HarborLedger.Cast(
+        id,
+        site,
+        next,
+        next + 12000,
+        started,
+        target,
+        null,
+        true,
+        null,
+        null,
+        true,
+        new Encounter(
+            CATALOG.version,
+            frightened,
+            food,
+            null,
+            "searching",
+            delay,
+            delay,
+            null,
+            new int[0],
+            bait));
+  }
+
+  static HarborLedger.Cast search(
+      HarborLedger.Cast line,
+      long now,
+      Map<String, Long> shy,
+      int streak,
+      boolean upgraded,
+      RandomGenerator rng) {
+    var encounter = line.encounter();
+    var result =
+        scan(
+            line.id(),
+            line.site(),
+            line.target(),
+            now - CATALOG.splashMs,
+            encounter.food(),
+            Boolean.TRUE.equals(encounter.baited()),
+            shy,
+            streak,
+            upgraded,
+            rng,
+            line.started(),
+            line.bite() != line.started() + CATALOG.splashMs);
+    return result.dry()
+        ? waiting(
+            line.id(),
+            line.site(),
+            line.target(),
+            line.started(),
+            encounter.food(),
+            Boolean.TRUE.equals(encounter.baited()),
+            now + CATALOG.searchMs,
+            result.encounter().frightened())
+        : result;
+  }
+
+  private static HarborLedger.Cast scan(
+      String id,
+      String site,
+      Point target,
+      long at,
+      String food,
+      boolean bait,
+      Map<String, Long> shy,
+      int streak,
+      boolean upgraded,
+      RandomGenerator rng,
+      long started,
+      boolean settled) {
+    int elapsed = Math.toIntExact(at - started);
     int searchEnd = CATALOG.splashMs + CATALOG.searchMs;
     long school = HarborSchools.schoolTime(at);
     String habitat = HallFishingWater.habitat(site, target);
@@ -148,7 +237,7 @@ final class FishingEncounters {
         boolean startled = rng.nextDouble() < p.spook;
         double speed = p.speed * (.9 + .2 * rng.nextDouble());
         var splash = HarborSchools.oceanPose(site, home, at + CATALOG.splashMs, p, chase);
-        if (startled && distance(splash.point(), target) < .6) {
+        if (!settled && startled && distance(splash.point(), target) < .6) {
           frightened.add(home.key());
           continue;
         }
@@ -205,7 +294,8 @@ final class FishingEncounters {
               searchEnd,
               searchEnd,
               null,
-              new int[0]));
+              new int[0],
+              bait));
     Species winner = CATALOG.species.get(best.fish);
     String style = winner.behavior;
     Rule rule = CATALOG.behaviors.get(style);
@@ -233,13 +323,14 @@ final class FishingEncounters {
             food,
             best.fish,
             outcome,
-            best.notice,
-            arrival,
+            elapsed + best.notice,
+            elapsed + arrival,
             best.route.via,
-            taps);
+            taps,
+            bait);
     long end =
         bite + (stolen ? 0 : sample(rule.windowMin, rule.windowMax, rng) + (upgraded ? 800 : 0));
     return new HarborLedger.Cast(
-        id, site, bite, end, at, target, best.from, false, best.key, school, true, encounter);
+        id, site, bite, end, started, target, best.from, false, best.key, school, true, encounter);
   }
 }

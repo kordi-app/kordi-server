@@ -99,7 +99,21 @@ public class HarborLedger {
       Point target,
       Boolean hunt,
       Boolean useBait,
-      @Nullable @Positive Integer quotedPrice) {
+      @Nullable @Positive Integer quotedPrice,
+      Boolean live) {
+    public Action(
+        String type,
+        String site,
+        String id,
+        String item,
+        String slot,
+        Point target,
+        Boolean hunt,
+        Boolean useBait,
+        Integer quotedPrice) {
+      this(type, site, id, item, slot, target, hunt, useBait, quotedPrice, false);
+    }
+
     public Action(
         String type,
         String site,
@@ -184,6 +198,19 @@ public class HarborLedger {
         if (!HallFishingWater.water(a.site(), a.target())) throw invalid();
         boolean baited = Boolean.TRUE.equals(a.useBait()) && bait > 0;
         if (baited) bait--;
+        if (Boolean.TRUE.equals(a.live())) {
+          cast =
+              FishingEncounters.waiting(
+                  a.id(),
+                  a.site(),
+                  a.target(),
+                  now,
+                  food,
+                  baited,
+                  now + FishingEncounters.CATALOG.splashMs(),
+                  List.of());
+          yield Receipt.of("cast");
+        }
         cast =
             FishingEncounters.cast(
                 a.id(),
@@ -197,6 +224,19 @@ public class HarborLedger {
                 upgraded,
                 random);
         yield Receipt.of(Boolean.TRUE.equals(cast.dry()) ? "dry" : "cast");
+      }
+      case "search" -> {
+        if (cast == null
+            || !cast.id().equals(a.id())
+            || !cast.site().equals(a.site())
+            || cast.encounter() == null
+            || !"searching".equals(cast.encounter().outcome())
+            || now < cast.bite()
+            || now > cast.end()) yield Receipt.of("stale");
+        cast =
+            FishingEncounters.search(
+                cast, now, shy, baitLosses.getOrDefault(cast.site(), 0), upgraded, random);
+        yield Receipt.of("cast");
       }
       case "equipFood" -> {
         if (a.item() == null || !FishingEncounters.FOODS.contains(a.item())) throw invalid();

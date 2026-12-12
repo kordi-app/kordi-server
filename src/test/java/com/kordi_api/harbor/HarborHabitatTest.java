@@ -156,6 +156,39 @@ class HarborHabitatTest {
   }
 
   @Test
+  void waitingLineCanFindFishLaterWithoutAnotherCastOrBaitCharge() {
+    var ledger = new HarborLedger();
+    ledger.bait = 2;
+    long at = Instant.parse("2026-12-08T03:00:00Z").toEpochMilli();
+    var cast =
+        new HarborLedger.Action(
+            "cast", "stream", LINE, null, null, ahead("stream", 12, 1, at), true, true, null, true);
+    var search = new HarborLedger.Action("search", "stream", LINE, null, null);
+    var miss =
+        new Random(0) {
+          public double nextDouble() {
+            return .9999;
+          }
+        };
+    ledger.apply(cast, at - 2400, ordinary);
+    assertThat(ledger.cast.encounter().outcome()).isEqualTo("searching");
+    assertThat(ledger.apply(search, at - 2400 + 859, ordinary).type()).isEqualTo("stale");
+    ledger.apply(search, at - 2400 + 860, miss);
+    assertThat(ledger.cast.encounter().outcome()).isEqualTo("searching");
+    assertThat(ledger.apply(search, at + 859, ordinary).type()).isEqualTo("stale");
+    ledger.apply(search, at + 860, ordinary);
+    assertThat(ledger.cast.encounter().outcome()).isEqualTo("bite");
+    assertThat(ledger.cast.started()).isEqualTo(at - 2400);
+    assertThat(ledger.cast.encounter().notice()).isEqualTo(2400 + 1460);
+    assertThat(ledger.bait).isEqualTo(1);
+    var reel = new HarborLedger.Action("reel", "stream", LINE, null, null);
+    long bite = ledger.cast.bite();
+    assertThat(ledger.apply(search, bite, miss).type()).isEqualTo("stale");
+    assertThat(ledger.apply(reel, bite, ordinary).type()).isEqualTo("caught");
+    assertThat(ledger.apply(search, bite, ordinary).type()).isEqualTo("stale");
+  }
+
+  @Test
   void aTerritoryYieldsItsSavedSpeciesAndEntersCooldown() {
     var ledger = new HarborLedger();
     long at = Instant.parse("2026-12-08T03:00:00Z").toEpochMilli();

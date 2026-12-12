@@ -43,6 +43,27 @@ class HarborServiceIntegrationTest {
   }
 
   @Test
+  void liveFloatSurvivesReloadAndOnlyOneTabCanAdvanceTheSameSearch() {
+    long user = player();
+    var point = new Point(-.838, 53.733);
+    when(locations.permits(user, "cast", "front", point)).thenReturn(true);
+    clock.set(Instant.parse("2026-12-08T03:00:00Z").toEpochMilli());
+    String id = UUID.randomUUID().toString();
+    harbor.change(
+        user,
+        new HarborLedger.Action("cast", "front", id, null, null, point, true, false, null, true));
+    var line = harbor.get(user).ledger().cast;
+    assertThat(line.encounter().outcome()).isEqualTo("searching");
+    assertThat(line.encounter().fish()).isNull();
+    var scan = act("search", "front", id, null, null);
+    clock.set(line.bite());
+    var next = harbor.change(user, scan).ledger().cast;
+    assertThat(next.bite()).isGreaterThan(line.bite());
+    assertThat(harbor.change(user, scan).receipt().type()).isEqualTo("stale");
+    assertThat(harbor.get(user).ledger().cast.bite()).isEqualTo(next.bite());
+  }
+
+  @Test
   void targetedCatchAndAquariumDonationSurviveAnAccountReloadWithoutPayingTwice() {
     long user = player();
     // In front of territory -1:13 at the fixed school time below.
