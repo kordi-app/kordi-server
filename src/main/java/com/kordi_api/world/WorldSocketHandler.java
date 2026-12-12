@@ -200,6 +200,9 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
     welcome.put("guestVisits", true);
     welcome.put("guestActivity", true);
     welcome.put("fishFx", true);
+    welcome.put("serverTime", now());
+    welcome.put("worldDayMs", WorldClock.DAY);
+    welcome.put("clockVersion", 1);
     outbox.start(jsonMapper.writeValueAsString(welcome));
     for (WorldPlayer player : players) {
       WorldOutbox peer = sessions.get(player.id());
@@ -231,7 +234,8 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
         return;
       }
       if ("ping".equals(type)) {
-        return; // 살아 있음: LAST_SEEN만 갱신
+        offer(id, Map.of("t", "clock", "serverTime", now()));
+        return;
       }
       if ("fishFx".equals(type)) {
         String phase = node.path("phase").asString("");
@@ -274,7 +278,7 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
             .ifPresent(
                 bell ->
                     broadcastToChannel(
-                        bell.channel(), Map.of("t", "bell", "left", bell.openMs()), id));
+                        bell.channel(), Map.of("t", "bell", "left", bell.openMs()), null));
         return;
       }
       if ("ball".equals(type)) {

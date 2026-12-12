@@ -2,6 +2,7 @@ package com.kordi_api.harbor;
 
 import com.kordi_api.world.HallFishingWater;
 import com.kordi_api.world.HallFishingWater.Point;
+import com.kordi_api.world.WorldClock;
 import java.util.Map;
 
 /** Deterministic shadow positions and species, shared with the browser's fishing-water.ts. */
@@ -69,19 +70,68 @@ final class HarborSchools {
 
   /** Deterministic counterpart to fishing-water.ts's open-water path. */
   static Shadow oceanPose(String site, Shadow home, long now) {
-    return oceanPose(site, home, now, 0);
+    return oceanPose(site, home, now, null);
   }
 
-  static Shadow oceanPose(String site, Shadow home, long now, double minShore) {
+  record Chase(double x, double z, int phase, boolean fleeing) {
+    double burst(long now) {
+      long t = Math.floorMod(now + phase * 1000L - (fleeing ? 260 : 0), 12000L);
+      return t < 3600 ? Math.pow(Math.sin(Math.PI * t / 3600), 2) : 0;
+    }
+  }
+
+  private static final int[][] NEIGHBORS = {{-1, 0}, {0, -1}, {0, 1}, {1, 0}};
+
+  static Chase chase(String site, Shadow home, FishingEncounters.Species profile, long at) {
+    boolean fleeing = profile.role().equals("school");
+    if (site.equals("stream") || (!fleeing && !profile.role().equals("hunter"))) return null;
+    double best = 5.6;
+    Chase result = null;
+    outer:
+    for (int[] step : NEIGHBORS) {
+      var other = cell(home.x + step[0], home.z + step[1]);
+      if (other == null || !HallFishingWater.water(site, other.point)) continue;
+      double x = other.point.x() - home.point.x(),
+          z = other.point.z() - home.point.z(),
+          d = Math.hypot(x, z);
+      if (d >= best) continue;
+      var p = FishingEncounters.CATALOG.species().get(species(site, other.x, other.z, at).id());
+      if (!p.role().equals(fleeing ? "hunter" : "school")
+          || !HallFishingWater.water(site, other.point, p.minShore())) continue;
+      for (double t = .25; t < 1; t += .25)
+        if (!HallFishingWater.water(
+            site, new Point(home.point.x() + x * t, home.point.z() + z * t))) continue outer;
+      var hunter = fleeing ? other : home;
+      int sign = fleeing ? -1 : 1;
+      result = new Chase(sign * x / d, sign * z / d, hunter.x * 31 + hunter.z, fleeing);
+      best = d;
+    }
+    return result;
+  }
+
+  static Shadow oceanPose(String site, Shadow home, long now, FishingEncounters.Species profile) {
+    return oceanPose(site, home, now, profile, null);
+  }
+
+  static Shadow oceanPose(
+      String site, Shadow home, long now, FishingEncounters.Species profile, Chase chase) {
+    double minShore = profile == null ? 0 : profile.minShore();
+    int beats = profile == null ? 0 : profile.beats();
+    double roam = profile == null ? 1 : profile.roam();
     int seed = mix(home.x * 0x632be5ab ^ home.z * 0x9e3779b1);
     double w = Math.floorMod(now, 192_000L) / 192_000.0 * Math.PI * 2;
     double start = ((seed >>> 8) & 255) / 255.0 * Math.PI * 2;
-    int du = 8 + (seed & 7), dv = 13 + ((seed >>> 4) & 3), dt = 10 + ((seed >>> 18) & 7);
+    int du = 8 + beats + (seed & 7),
+        dv = 13 + beats + ((seed >>> 4) & 3),
+        dt = 10 + beats + ((seed >>> 18) & 7);
     double u = w * du + start, v = w * dv + start * 1.7, t = w * dt - start;
     double along = .94 * Math.sin(u) + .28 * Math.sin(v);
     double across = .76 * Math.sin(t) + .20 * Math.cos(v);
     double s = Math.sin(home.facing), c = Math.cos(home.facing);
-    double dx = s * along + c * across, dz = c * along - s * across;
+    double burst = chase == null ? 0 : chase.burst(now);
+    double bx = chase == null ? 0 : burst * chase.x, bz = chase == null ? 0 : burst * chase.z;
+    double dx = roam * (s * along + c * across) * (1 - burst) + 1.45 * bx,
+        dz = roam * (c * along - s * across) * (1 - burst) + 1.45 * bz;
     Point point = new Point(home.point.x() + dx, home.point.z() + dz);
     if (!HallFishingWater.water(site, point, minShore)) {
       double lo = 0, hi = 1;
@@ -96,22 +146,39 @@ final class HarborSchools {
     double forward = .94 * du * Math.cos(u) + .28 * dv * Math.cos(v);
     double sideways = .76 * dt * Math.cos(t) - .20 * dv * Math.sin(v);
     return new Shadow(
-        home.x, home.z, point, Math.atan2(s * forward + c * sideways, c * forward - s * sideways));
+        home.x,
+        home.z,
+        point,
+        Math.atan2(
+            (s * forward + c * sideways) * (1 - burst) + 16 * bx,
+            (c * forward - s * sideways) * (1 - burst) + 16 * bz));
   }
 
   static long schoolTime(long at) {
-    return Math.floorDiv(at, 3_600_000L) * 3_600_000L;
+    return Math.floorDiv(at, 5000L) * 5000L;
+  }
+
+  static long schoolHour(int x, int z, long at) {
+    return Math.floorDiv(at + Integer.remainderUnsigned(mix(x * 31 ^ z), 60) * 5000L, 3_600_000L);
   }
 
   static HarborCatalog.Fish species(String site, int cellX, int cellZ, long school) {
+    long hour = schoolHour(cellX, cellZ, school);
     int salt = "front".equals(site) ? 0x27d4eb2d : "north".equals(site) ? 0x165667b1 : 0x85ebca77;
-    int hash =
-        mix(
-            cellX * 0x632be5ab
-                ^ cellZ * 0x9e3779b1
-                ^ (int) Math.floorDiv(school, 3_600_000L) * 0x94d049bb
-                ^ salt);
-    return HarborCatalog.seasonalAt(site, Integer.toUnsignedLong(hash) / 4294967296.0, school);
+    int hash = mix(cellX * 0x632be5ab ^ cellZ * 0x9e3779b1 ^ (int) hour * 0x94d049bb ^ salt);
+    var home = cell(cellX, cellZ);
+    String habitat = home == null ? null : HallFishingWater.schoolHabitat(site, home.point);
+    long start = hour * 3_600_000L;
+    double roll = Integer.toUnsignedLong(hash) / 4294967296.0;
+    double shore =
+        home == null ? 0 : HallFishingWater.shoreDistance(home.point.x(), home.point.z());
+    var resident = HarborCatalog.seasonalAt(site, roll, start, habitat, shore);
+    long arrival = school - (1 + Integer.remainderUnsigned(mix(cellX ^ cellZ * 31), 60)) * 5000L;
+    if (arrival > start
+        && WorldClock.daylight(start) != WorldClock.daylight(arrival)
+        && HarborCatalog.timed(resident.id()))
+      return HarborCatalog.seasonalAt(site, roll, arrival, habitat, shore);
+    return resident;
   }
 
   static HarborCatalog.Fish species(String site, String key, long school) {

@@ -15,6 +15,46 @@ public class HarborLedger {
   public long coins;
   public boolean dispatchPaid;
   public Map<String, Integer> basket = new HashMap<>();
+
+  public record Specimen(int mm, int grams, String color, long at) {}
+
+  public record FishRecord(Specimen last, Specimen longest, Specimen heaviest, Specimen rare) {}
+
+  public Map<String, FishRecord> records = new HashMap<>();
+
+  static Specimen specimen(String fish, String key, long at) {
+    var cell = (key == null ? "0:0" : key).split(":");
+    int x = Integer.parseInt(cell[0]), z = Integer.parseInt(cell[1]);
+    int seed = (fish + ":" + x + ":" + z + ":" + HarborSchools.schoolHour(x, z, at)).hashCode();
+    seed = (seed ^ (seed >>> 16)) * 0x7feb352d;
+    seed ^= seed >>> 15;
+    double scale = .7 + (seed & 1023) / 1705.0;
+    double build = .88 + ((seed >>> 10) & 255) / 1062.5;
+    int roll = seed >>> 24;
+    var base = FishingEncounters.CATALOG.species().get(fish);
+    return new Specimen(
+        (int) Math.round(base.cm() * 10 * scale),
+        (int) Math.round(base.grams() * scale * scale * scale * build),
+        roll == 0 ? "gold" : roll <= 3 ? "pearl" : "normal",
+        at);
+  }
+
+  private void measure(String fish, Cast line, long now) {
+    var last =
+        specimen(
+            fish,
+            line.shadow(),
+            line.school() != null ? line.school() : line.started() != null ? line.started() : now);
+    var old = records.get(fish);
+    records.put(
+        fish,
+        new FishRecord(
+            last,
+            old != null && old.longest.mm >= last.mm ? old.longest : last,
+            old != null && old.heaviest.grams >= last.grams ? old.heaviest : last,
+            !last.color.equals("normal") ? last : old == null ? null : old.rare));
+  }
+
   public Map<String, Integer> discovered = new HashMap<>();
   public Set<String> donated = new LinkedHashSet<>();
   public Set<String> models = new LinkedHashSet<>();
@@ -179,6 +219,7 @@ public class HarborLedger {
             current.encounter() != null
                 ? current.encounter().fish()
                 : catchFish(current, random).id();
+        measure(fish, current, now);
         basket.merge(fish, 1, Math::addExact);
         discovered.merge(fish, 1, Math::addExact);
         if (current.lure() != null

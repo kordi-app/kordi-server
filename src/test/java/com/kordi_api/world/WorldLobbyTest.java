@@ -213,6 +213,21 @@ class WorldLobbyTest {
   }
 
   @Test
+  void worldClockControlsTheBellAndFeedingWithoutChangingRealDurations() {
+    var lobby = new WorldLobby();
+    String id = lobby.join("hall", "angler").orElseThrow().player().id();
+    lobby.move(id, atBell(), 1000);
+    assertThat(lobby.ringBell(id, 5400000)).isEmpty();
+    assertThat(lobby.ringBell(id, 17099999)).isEmpty();
+    assertThat(lobby.ringBell(id, 17100000)).isPresent();
+    assertThat(lobby.skyLeft(hall(1), 17101000)).isEqualTo(WorldLobby.SKY_OPEN_MS - 1000);
+    assertThat(WorldClock.daylight(5400000 + WorldClock.DAY)).isTrue();
+    assertThat(WorldClock.feedingFactor("trout", "insect", 1800000)).isEqualTo(1.3);
+    assertThat(WorldClock.feedingFactor("cod", "bottom", 3600000)).isEqualTo(1.12);
+    assertThat(WorldClock.feedingFactor("smelt", "plankton", 900000)).isEqualTo(1.15);
+  }
+
+  @Test
   void 종_곁에서_치면_채널에_별_계단이_열린다() {
     WorldLobby lobby = new WorldLobby();
     String a = lobby.join("hall", "a").orElseThrow().player().id();

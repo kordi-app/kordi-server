@@ -10,7 +10,7 @@ public final class HallFishingWater {
     }
   }
 
-  static double shoreDistance(double x, double z) {
+  public static double shoreDistance(double x, double z) {
     double qx = Math.abs(x) - 107 + 22;
     double qz = Math.abs(z + 15) - 64 + 22;
     return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - 22;
@@ -82,10 +82,20 @@ public final class HallFishingWater {
     return false;
   }
 
+  public static String schoolHabitat(String site, Point p) {
+    if ("stream".equals(site)) {
+      for (var rock : CREEK_ROCKS)
+        if (Math.hypot(p.x - rock[0], p.z - rock[1]) <= rock[2] + 2) return "rocks";
+      return null;
+    }
+    String bed = habitat(site, p);
+    return "open".equals(bed) ? null : bed;
+  }
+
   public static String habitat(String site, Point p) {
     if ("stream".equals(site)) return "riffle";
     if (onReef(p, 2)) return "reef";
-    return shoreDistance(p.x(), p.z()) < 3.5 ? "sand" : "open";
+    return shoreDistance(p.x(), p.z()) < 7.5 ? "sand" : "open";
   }
 
   public static boolean water(String site, Point p) {

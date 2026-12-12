@@ -400,6 +400,7 @@ public class WorldLobby {
    * 받는다. 받으면 별 계단이 열린 시간을 새로 잡는다.
    */
   public Optional<Bell> ringBell(String id, long nowMillis) {
+    if (WorldClock.daylight(nowMillis)) return Optional.empty();
     ChannelKey channelNo = channelOf.get(id);
     if (channelNo == null || !DEFAULT_REGION.equals(channelNo.region())) {
       return Optional.empty();

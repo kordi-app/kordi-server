@@ -168,9 +168,17 @@ public final class HarborCatalog {
     return window + (upgraded ? 800 : 0);
   }
 
+  static boolean timed(String fish) {
+    return DAY.contains(fish) || NIGHT.contains(fish);
+  }
+
   static Fish seasonalAt(String site, double roll, long at) {
+    return seasonalAt(site, roll, at, null, 0);
+  }
+
+  static Fish seasonalAt(String site, double roll, long at, String habitat, double shoreDistance) {
     var date = Instant.ofEpochMilli(at).atOffset(ZoneOffset.ofHours(9));
-    boolean day = date.getHour() >= 6 && date.getHour() < 19;
+    boolean day = com.kordi_api.world.WorldClock.daylight(at);
     boolean cool = date.getMonthValue() >= 10 || date.getMonthValue() <= 3;
     var available =
         table(site).stream()
@@ -179,9 +187,16 @@ public final class HarborCatalog {
     return draw(
         available,
         roll,
-        f ->
-            FishingEncounters.CATALOG.species().get(f.id).weight()
-                * (cool == COOL.contains(f.id) ? 1.08 : 1));
+        f -> {
+          var profile = FishingEncounters.CATALOG.species().get(f.id);
+          int bonus =
+              "rocks".equals(habitat) && "crayfish".equals(f.id)
+                  ? 3
+                  : profile.habitat().equals(habitat) && shoreDistance >= profile.minShore()
+                      ? 2
+                      : 1;
+          return profile.weight() * (cool == COOL.contains(f.id) ? 1.08 : 1) * bonus;
+        });
   }
 
   private static Fish draw(List<Fish> table, double roll, ToDoubleFunction<Fish> weight) {
