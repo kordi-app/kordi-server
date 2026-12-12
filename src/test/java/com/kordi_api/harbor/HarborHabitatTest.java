@@ -22,7 +22,13 @@ class HarborHabitatTest {
 
   @Test
   void creekRocksAndReefMatchGuestSpeciesAndSplashCoordinates() {
-    checkSplash("front", 3, 13, 1796788800000L, "blueTang", 13.6650142544, 54.4285771078);
+    assertThat(
+            FishingEncounters.swimmable(
+                "front",
+                HarborSchools.cell(3, 13).point(),
+                FishingEncounters.CATALOG.species().get("blueTang")))
+        .isFalse();
+    checkSplash("front", 3, 14, 1796788800000L, "butterflyfish", 13.6253494312, 57.1915679401);
     checkSplash("stream", 10, -4, 1796709600000L, "crayfish", 42.1954276021, -15.0351647674);
   }
 
@@ -53,7 +59,7 @@ class HarborHabitatTest {
   private void checkPier(String site, Point pier, int total, java.util.Set<String> found) {
     int before = found.size();
     long start = Instant.parse("2026-12-08T00:10:00Z").toEpochMilli();
-    for (int hour = 0; hour < 3000 && found.size() - before < total; hour++) {
+    for (int hour = 0; hour < 4500 && found.size() - before < total; hour++) {
       long at = start + hour * 3600000L;
       for (int x = (int) Math.floor((pier.x() - 10) / 4);
           x <= Math.floor((pier.x() + 10) / 4);
@@ -66,7 +72,7 @@ class HarborHabitatTest {
           String fish = HarborSchools.species(site, x, z, at).id();
           if (found.contains(fish)) continue;
           var profile = FishingEncounters.CATALOG.species().get(fish);
-          if (!HallFishingWater.water(site, home.point(), profile.minShore())) continue;
+          if (!FishingEncounters.swimmable(site, home.point(), profile)) continue;
           var pose =
               HarborSchools.oceanPose(
                   site, home, at + 860, profile, HarborSchools.chase(site, home, profile, at));
@@ -75,9 +81,8 @@ class HarborHabitatTest {
                   pose.point().x() + .15 * Math.sin(pose.facing()),
                   pose.point().z() + .15 * Math.cos(pose.facing()));
           double distance = Math.hypot(target.x() - pier.x(), target.z() - pier.z());
-          if (distance < 1
-              || distance > 9
-              || !HallFishingWater.water(site, target, profile.minShore())) continue;
+          if (distance < 1 || distance > 9 || !FishingEncounters.swimmable(site, target, profile))
+            continue;
           var ledger = new HarborLedger();
           ledger.apply(
               new HarborLedger.Action("cast", site, LINE, null, null, target, true, false),

@@ -3,6 +3,7 @@ package com.kordi_api.harbor;
 import com.kordi_api.world.HallFishingWater;
 import com.kordi_api.world.HallFishingWater.Point;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,6 +25,7 @@ final class FishingEncounters {
       int minTaps,
       String motion,
       double minShore,
+      double rockRadius,
       int price,
       String habitat,
       int legacyWindow,
@@ -79,25 +81,54 @@ final class FishingEncounters {
     return Math.hypot(a.x() - b.x(), a.z() - b.z());
   }
 
-  private static boolean clear(String site, Point a, Point b, double minShore) {
+  private static final Map<Integer, List<int[]>> ROCK_ROWS = new HashMap<>();
+
+  static {
+    var rows =
+        JsonMapper.builder()
+            .build()
+            .readValue(
+                FishingEncounters.class.getResourceAsStream("/fishing-rocks.json"), int[][].class);
+    for (var row : rows) ROCK_ROWS.computeIfAbsent(row[0], key -> new ArrayList<>()).add(row);
+  }
+
+  // Projected rock spans in fifths of a world unit, shared with engine/fishing-rocks.ts.
+  static boolean swimmable(String site, Point point, Species profile) {
+    if (!HallFishingWater.water(site, point, profile == null ? 0 : profile.minShore)) return false;
+    double x = point.x() * 5, z = point.z() * 5, r = (profile == null ? 0 : profile.rockRadius) * 5;
+    for (int row = (int) Math.floor(z - r); row <= Math.floor(z + r); row++) {
+      var runs = ROCK_ROWS.get(row);
+      if (runs == null) continue;
+      double dz = Math.max(0, Math.max(row - z, z - row - 1));
+      for (var spans : runs) {
+        for (int i = 1; i < spans.length; i += 2) {
+          double dx = Math.max(0, Math.max(spans[i] - x, x - spans[i + 1]));
+          if (dx * dx + dz * dz <= r * r) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private static boolean clear(String site, Point a, Point b, Species profile) {
     int steps = (int) Math.ceil(distance(a, b) / .25);
     for (int i = 1; i <= steps; i++) {
       double t = (double) i / steps;
-      if (!HallFishingWater.water(
-          site, new Point(a.x() + (b.x() - a.x()) * t, a.z() + (b.z() - a.z()) * t), minShore))
+      if (!swimmable(
+          site, new Point(a.x() + (b.x() - a.x()) * t, a.z() + (b.z() - a.z()) * t), profile))
         return false;
     }
     return true;
   }
 
-  private static Route path(String site, Point a, Point b, double minShore) {
-    if (clear(site, a, b, minShore)) return new Route(distance(a, b), null);
+  private static Route path(String site, Point a, Point b, Species profile) {
+    if (clear(site, a, b, profile)) return new Route(distance(a, b), null);
     for (double bend : new double[] {.3, -.3}) {
       var via =
           new Point(
               (a.x() + b.x()) / 2 - (b.z() - a.z()) * bend,
               (a.z() + b.z()) / 2 + (b.x() - a.x()) * bend);
-      if (clear(site, a, via, minShore) && clear(site, via, b, minShore))
+      if (clear(site, a, via, profile) && clear(site, via, b, profile))
         return new Route(distance(a, via) + distance(via, b), via);
     }
     return null;
@@ -223,7 +254,7 @@ final class FishingEncounters {
             || shy.getOrDefault(home.key(), 0L) > at) continue;
         String fish = HarborSchools.species(site, x, z, school).id();
         Species p = CATALOG.species.get(fish);
-        if (!HallFishingWater.water(site, home.point(), p.minShore)) continue;
+        if (!swimmable(site, home.point(), p)) continue;
         var chase = HarborSchools.chase(site, home, p, school);
         double affinity =
             food.equals("basic")
@@ -241,7 +272,7 @@ final class FishingEncounters {
           frightened.add(home.key());
           continue;
         }
-        if (!HallFishingWater.water(site, target, p.minShore)) continue;
+        if (!swimmable(site, target, p)) continue;
         int reaction = (int) Math.round(300 + 600 * p.spook + 450 * rng.nextDouble());
         for (int notice = CATALOG.splashMs + reaction;
             notice <= searchEnd && (best == null || notice <= best.notice);
@@ -256,10 +287,10 @@ final class FishingEncounters {
                   >= Math.min(
                       .99, (.95 - 1.2 * Math.max(0, ratio - .5)) * affinity * (front ? 1 : .5)))
             continue;
-          if (path(site, pose.point(), target, p.minShore) == null) continue;
+          if (path(site, pose.point(), target, p) == null) continue;
           pose = HarborSchools.oceanPose(site, home, at + notice, p, chase);
           if (distance(pose.point(), target) > radius) continue;
-          var route = path(site, pose.point(), target, p.minShore);
+          var route = path(site, pose.point(), target, p);
           if (route == null) continue;
           int travel = Math.max(300, (int) Math.round(1000 * route.distance / speed));
           if (travel > 4000) continue;

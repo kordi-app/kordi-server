@@ -97,7 +97,7 @@ final class HarborSchools {
       if (d >= best) continue;
       var p = FishingEncounters.CATALOG.species().get(species(site, other.x, other.z, at).id());
       if (!p.role().equals(fleeing ? "hunter" : "school")
-          || !HallFishingWater.water(site, other.point, p.minShore())) continue;
+          || !FishingEncounters.swimmable(site, other.point, p)) continue;
       for (double t = .25; t < 1; t += .25)
         if (!HallFishingWater.water(
             site, new Point(home.point.x() + x * t, home.point.z() + z * t))) continue outer;
@@ -115,7 +115,6 @@ final class HarborSchools {
 
   static Shadow oceanPose(
       String site, Shadow home, long now, FishingEncounters.Species profile, Chase chase) {
-    double minShore = profile == null ? 0 : profile.minShore();
     int beats = profile == null ? 0 : profile.beats();
     double roam = profile == null ? 1 : profile.roam();
     int seed = mix(home.x * 0x632be5ab ^ home.z * 0x9e3779b1);
@@ -132,16 +131,19 @@ final class HarborSchools {
     double bx = chase == null ? 0 : burst * chase.x, bz = chase == null ? 0 : burst * chase.z;
     double dx = roam * (s * along + c * across) * (1 - burst) + 1.45 * bx,
         dz = roam * (c * along - s * across) * (1 - burst) + 1.45 * bz;
-    Point point = new Point(home.point.x() + dx, home.point.z() + dz);
-    if (!HallFishingWater.water(site, point, minShore)) {
-      double lo = 0, hi = 1;
+    Point point = home.point;
+    for (int step = 1; step <= 4; step++) {
+      point = new Point(home.point.x() + dx * step / 4, home.point.z() + dz * step / 4);
+      if (FishingEncounters.swimmable(site, point, profile)) continue;
+      double lo = (step - 1) / 4.0, hi = step / 4.0;
       for (int i = 0; i < 5; i++) {
         double p = (lo + hi) * .5;
         var candidate = new Point(home.point.x() + dx * p, home.point.z() + dz * p);
-        if (HallFishingWater.water(site, candidate, minShore)) lo = p;
+        if (FishingEncounters.swimmable(site, candidate, profile)) lo = p;
         else hi = p;
       }
       point = new Point(home.point.x() + dx * lo, home.point.z() + dz * lo);
+      break;
     }
     double forward = .94 * du * Math.cos(u) + .28 * dv * Math.cos(v);
     double sideways = .76 * dt * Math.cos(t) - .20 * dv * Math.sin(v);
