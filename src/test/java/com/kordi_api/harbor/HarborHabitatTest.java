@@ -28,8 +28,29 @@ class HarborHabitatTest {
                 HarborSchools.cell(3, 13).point(),
                 FishingEncounters.CATALOG.species().get("blueTang")))
         .isFalse();
-    checkSplash("front", 3, 14, 1796706000000L, "seahorse", 13.7699674623, 56.5010489579);
-    checkSplash("stream", 10, -4, 1796799600000L, "crayfish", 42.3022194567, -15.5165999384);
+    checkSplash("front", 3, 14, 1796706000000L, "seahorse", 13.3101416571, 56.4376156330);
+    checkSplash("stream", 10, -4, 1796799600000L, "crayfish", 42.3229386062, -13.7884994116);
+  }
+
+  @Test
+  void passingHammerheadBeyondTenUnitsMatchesTheRenderedGuestRoute() {
+    var target = new Point(16.86061806267509, 64.11131025324987);
+    var line =
+        FishingEncounters.cast(
+            LINE,
+            "front",
+            target,
+            1796713201000L,
+            "basic",
+            false,
+            java.util.Map.of(),
+            0,
+            false,
+            ordinary);
+    assertThat(line.shadow()).isEqualTo("1:15");
+    assertThat(line.encounter().notice()).isEqualTo(1580);
+    assertThat(Math.hypot(line.lure().x() - 17.2129978510, line.lure().z() - 64.2670937257))
+        .isLessThan(1e-7);
   }
 
   private void checkSplash(String site, int x, int z, long at, String id, double px, double pz) {

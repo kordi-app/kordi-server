@@ -73,7 +73,11 @@ final class HarborSchools {
     return oceanPose(site, home, now, null);
   }
 
-  record Chase(double x, double z, int phase, boolean fleeing) {
+  static int routeSeed(Shadow home) {
+    return mix(home.x * 0x632be5ab ^ home.z * 0x9e3779b1);
+  }
+
+  record Chase(int phase, boolean fleeing, SwimRoute other) {
     double burst(long now) {
       long t = Math.floorMod(now + phase * 1000L - (fleeing ? 260 : 0), 12000L);
       return t < 3600 ? Math.pow(Math.sin(Math.PI * t / 3600), 2) : 0;
@@ -102,8 +106,7 @@ final class HarborSchools {
         if (!HallFishingWater.water(
             site, new Point(home.point.x() + x * t, home.point.z() + z * t))) continue outer;
       var hunter = fleeing ? other : home;
-      int sign = fleeing ? -1 : 1;
-      result = new Chase(sign * x / d, sign * z / d, hunter.x * 31 + hunter.z, fleeing);
+      result = new Chase(hunter.x * 31 + hunter.z, fleeing, new SwimRoute(site, other, p));
       best = d;
     }
     return result;
@@ -115,22 +118,17 @@ final class HarborSchools {
 
   static Shadow oceanPose(
       String site, Shadow home, long now, FishingEncounters.Species profile, Chase chase) {
-    int beats = profile == null ? 0 : profile.beats();
-    double roam = profile == null ? 1 : profile.roam();
+    if (profile != null) return new SwimRoute(site, home, profile).pose(now, chase);
+
     int seed = mix(home.x * 0x632be5ab ^ home.z * 0x9e3779b1);
     double w = Math.floorMod(now, 192_000L) / 192_000.0 * Math.PI * 2;
     double start = ((seed >>> 8) & 255) / 255.0 * Math.PI * 2;
-    int du = 8 + beats + (seed & 7),
-        dv = 13 + beats + ((seed >>> 4) & 3),
-        dt = 10 + beats + ((seed >>> 18) & 7);
+    int du = 8 + (seed & 7), dv = 13 + ((seed >>> 4) & 3), dt = 10 + ((seed >>> 18) & 7);
     double u = w * du + start, v = w * dv + start * 1.7, t = w * dt - start;
     double along = .94 * Math.sin(u) + .28 * Math.sin(v);
     double across = .76 * Math.sin(t) + .20 * Math.cos(v);
     double s = Math.sin(home.facing), c = Math.cos(home.facing);
-    double burst = chase == null ? 0 : chase.burst(now);
-    double bx = chase == null ? 0 : burst * chase.x, bz = chase == null ? 0 : burst * chase.z;
-    double dx = roam * (s * along + c * across) * (1 - burst) + 1.45 * bx,
-        dz = roam * (c * along - s * across) * (1 - burst) + 1.45 * bz;
+    double dx = s * along + c * across, dz = c * along - s * across;
     Point point = home.point;
     for (int step = 1; step <= 4; step++) {
       point = new Point(home.point.x() + dx * step / 4, home.point.z() + dz * step / 4);
@@ -148,12 +146,7 @@ final class HarborSchools {
     double forward = .94 * du * Math.cos(u) + .28 * dv * Math.cos(v);
     double sideways = .76 * dt * Math.cos(t) - .20 * dv * Math.sin(v);
     return new Shadow(
-        home.x,
-        home.z,
-        point,
-        Math.atan2(
-            (s * forward + c * sideways) * (1 - burst) + 16 * bx,
-            (c * forward - s * sideways) * (1 - burst) + 16 * bz));
+        home.x, home.z, point, Math.atan2(s * forward + c * sideways, c * forward - s * sideways));
   }
 
   static long schoolTime(long at) {

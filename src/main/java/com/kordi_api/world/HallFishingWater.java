@@ -52,6 +52,10 @@ public final class HallFishingWater {
     return new Section(x, half);
   }
 
+  public static double channelX(double z) {
+    return section(z).x;
+  }
+
   private static Section section(double z) {
     double lo = Math.floor(z * 2) / 2, weight = (z - lo) * 2;
     var a = sectionAtRow(lo);

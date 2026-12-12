@@ -242,20 +242,21 @@ final class FishingEncounters {
     String habitat = HallFishingWater.habitat(site, target);
     var frightened = new ArrayList<String>();
     Candidate best = null;
-    for (int x = (int) Math.floor((target.x() - 10) / 4);
-        x <= Math.floor((target.x() + 10) / 4);
+    double scan = SwimRoute.SCAN_RADIUS;
+    for (int x = (int) Math.floor((target.x() - scan) / 4);
+        x <= Math.floor((target.x() + scan) / 4);
         x++) {
-      for (int z = (int) Math.floor((target.z() - 10) / 4);
-          z <= Math.floor((target.z() + 10) / 4);
+      for (int z = (int) Math.floor((target.z() - scan) / 4);
+          z <= Math.floor((target.z() + scan) / 4);
           z++) {
         var home = HarborSchools.cell(x, z);
         if (home == null
-            || distance(home.point(), target) > 10
+            || distance(home.point(), target) > scan
             || shy.getOrDefault(home.key(), 0L) > at) continue;
         String fish = HarborSchools.species(site, x, z, school).id();
         Species p = CATALOG.species.get(fish);
         if (!swimmable(site, home.point(), p)) continue;
-        var chase = HarborSchools.chase(site, home, p, school);
+
         double affinity =
             food.equals("basic")
                 ? 1
@@ -264,10 +265,13 @@ final class FishingEncounters {
             p.radius
                 * (bait ? 1.25 : 1)
                 * com.kordi_api.world.WorldClock.feedingFactor(fish, p.food, at);
+        if (distance(home.point(), target) > radius + SwimRoute.range(p, true)) continue;
+        var chase = HarborSchools.chase(site, home, p, school);
+        var patrol = new SwimRoute(site, home, p);
         double threshold = rng.nextDouble();
         boolean startled = rng.nextDouble() < p.spook;
         double speed = p.speed * (.9 + .2 * rng.nextDouble());
-        var splash = HarborSchools.oceanPose(site, home, at + CATALOG.splashMs, p, chase);
+        var splash = patrol.pose(at + CATALOG.splashMs, chase);
         if (!settled && startled && distance(splash.point(), target) < .6) {
           frightened.add(home.key());
           continue;
@@ -277,7 +281,7 @@ final class FishingEncounters {
         for (int notice = CATALOG.splashMs + reaction;
             notice <= searchEnd && (best == null || notice <= best.notice);
             notice += 300) {
-          var pose = HarborSchools.oceanPose(site, home, at + notice - reaction, p, chase);
+          var pose = patrol.pose(at + notice - reaction, chase);
           double dx = target.x() - pose.point().x(), dz = target.z() - pose.point().z();
           double reach = Math.hypot(dx, dz);
           boolean front = dx * Math.sin(pose.facing()) + dz * Math.cos(pose.facing()) >= 0;
@@ -288,7 +292,7 @@ final class FishingEncounters {
                       .99, (.95 - 1.2 * Math.max(0, ratio - .5)) * affinity * (front ? 1 : .5)))
             continue;
           if (path(site, pose.point(), target, p) == null) continue;
-          pose = HarborSchools.oceanPose(site, home, at + notice, p, chase);
+          pose = patrol.pose(at + notice, chase);
           if (distance(pose.point(), target) > radius) continue;
           var route = path(site, pose.point(), target, p);
           if (route == null) continue;
