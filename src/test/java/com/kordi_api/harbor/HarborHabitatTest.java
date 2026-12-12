@@ -28,7 +28,7 @@ class HarborHabitatTest {
                 HarborSchools.cell(3, 13).point(),
                 FishingEncounters.CATALOG.species().get("blueTang")))
         .isFalse();
-    checkSplash("front", 3, 14, 1796788800000L, "butterflyfish", 13.6253494312, 57.1915679401);
+    checkSplash("front", 3, 14, 1796788800000L, "seahorse", 13.7406320175, 56.8800602542);
     checkSplash("stream", 10, -4, 1796709600000L, "crayfish", 42.1954276021, -15.0351647674);
   }
 
@@ -49,9 +49,9 @@ class HarborHabitatTest {
   @Test
   void eachSpeciesCanBeReeledOnceAndMeasuredOnTheServer() {
     var found = new java.util.HashSet<String>();
-    checkPier("stream", new Point(49, 0), 3, found);
-    checkPier("front", new Point(-2.5, 50.3), 20, found);
-    checkPier("north", new Point(16, -79.2), 20, found);
+    checkPier("stream", new Point(49, 0), 7, found);
+    checkPier("front", new Point(-2.5, 50.3), 22, found);
+    checkPier("north", new Point(16, -79.2), 22, found);
     assertThat(found)
         .containsExactlyInAnyOrderElementsOf(FishingEncounters.CATALOG.species().keySet());
   }
@@ -224,7 +224,7 @@ class HarborHabitatTest {
 
   @Test
   void paidBaitCannotDrawFishIntoTheSurfOrSpawnAShallowManta() {
-    long at = 1797390000000L;
+    long at = 1799445600000L;
     var home = HarborSchools.cell(-1, 13);
     assertThat(HarborSchools.species("front", home.key(), at).id()).isEqualTo("mantaRay");
     double minShore = FishingEncounters.CATALOG.species().get("mantaRay").minShore();
