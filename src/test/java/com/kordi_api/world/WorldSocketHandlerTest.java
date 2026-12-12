@@ -324,8 +324,8 @@ class WorldSocketHandlerTest {
 
   @Test
   void 찬_공은_같은_채널에_전해지고_나중에_온_사람은_입장할_때_받는다() throws Exception {
-    FakeSession alice = connect("1.1.1.1", "alice", 2);
-    FakeSession bob = connect("2.2.2.2", "bob");
+    FakeSession alice = connectLounge("1.1.1.1", "alice", 2);
+    FakeSession bob = connectLounge("2.2.2.2", "bob", null);
     handler.handleTextMessage(
         alice, new TextMessage("{\"x\":3,\"y\":0,\"z\":0,\"h\":0,\"m\":null,\"e\":null}"));
 
@@ -342,7 +342,7 @@ class WorldSocketHandlerTest {
     // 찬 사람도 같은 소식을 받는다: 거의 동시에 찬 공도 모두 서버가 받은 순서대로 맞춘다
     assertThat(alice.last("ball").path("by").asString()).isEqualTo(idOf(alice));
 
-    FakeSession late = connect("3.3.3.3", "late");
+    FakeSession late = connectLounge("3.3.3.3", "late", null);
     JsonNode balls = late.last("welcome").path("balls");
     assertThat(balls).hasSize(1);
     assertThat(balls.get(0).path("x").asDouble()).isEqualTo(3.5);
@@ -402,8 +402,8 @@ class WorldSocketHandlerTest {
 
   @Test
   void 버전을_알리지_않은_옛_클라이언트에게는_자기_공_소식을_돌려주지_않는다() throws Exception {
-    FakeSession old = connect("1.1.1.1", "old");
-    FakeSession bob = connect("2.2.2.2", "bob", 2);
+    FakeSession old = connectLounge("1.1.1.1", "old", null);
+    FakeSession bob = connectLounge("2.2.2.2", "bob", 2);
     handler.handleTextMessage(
         old, new TextMessage("{\"x\":3,\"y\":0,\"z\":0,\"h\":0,\"m\":null,\"e\":null}"));
 
@@ -558,6 +558,13 @@ class WorldSocketHandlerTest {
     awaitCount(observer, "fishFx", 2);
     assertThat(observer.last("fishFx").path("phase").asString()).isEqualTo("reel");
     assertThat(angler.count("fishFx")).isZero();
+  }
+
+  private FakeSession connectLounge(String ip, String name, Integer version) throws Exception {
+    FakeSession session = new FakeSession(ip, name, version);
+    session.region = "lounge";
+    handler.afterConnectionEstablished(session);
+    return session;
   }
 
   private FakeSession connect(String ip, String name) throws Exception {

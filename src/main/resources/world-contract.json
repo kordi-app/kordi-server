@@ -5,7 +5,7 @@
   "emotes": ["wave", "clap", "dance", "sit"],
   "bounds": { "maxAbsX": 110, "maxAbsZ": 85, "maxY": 40 },
   "movement": { "maxHorizontalSpeed": 6, "maxRiseSpeed": 12, "burstSeconds": 0.6, "slack": 0.3, "journeyBurstSeconds": 3, "respawnReach": 1.5, "arrivalReach": 3 },
-  "balls": { "regions": ["hall", "neon", "cathedral", "lounge"], "max": 2 },
+  "balls": { "regions": ["neon", "cathedral", "lounge"], "max": 2 },
   "course": {
     "areaX": 12.5,
     "areaZMin": -7,

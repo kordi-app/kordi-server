@@ -305,15 +305,25 @@ class WorldLobbyTest {
   }
 
   @Test
+  void 그랜드홀에서는_공을_보내도_저장되지_않는다() {
+    WorldLobby lobby = new WorldLobby();
+    String id = lobby.join("hall", "a").orElseThrow().player().id();
+    lobby.move(id, at(3.0, null), 1_000);
+    assertThat(lobby.moveBall(id, kick(3.5, 0.2), 1_000)).isEmpty();
+    assertThat(lobby.ballsIn(hall(1), 1_000)).isEmpty();
+  }
+
+  @Test
   void 공_곁에서_찬_공은_채널에_남아_나중에_온_사람도_받는다() {
     WorldLobby lobby = new WorldLobby();
-    String a = lobby.join("hall", "a").orElseThrow().player().id();
+    String a = lobby.join("lounge", "a").orElseThrow().player().id();
     lobby.move(a, at(3.0, null), 1_000);
 
-    assertThat(lobby.moveBall(a, kick(3.5, 0.2), 1_000)).contains(hall(1));
+    assertThat(lobby.moveBall(a, kick(3.5, 0.2), 1_000))
+        .contains(new WorldLobby.ChannelKey("lounge", 1));
     lobby.leave(a); // 아무도 없어도 공은 그 자리에
 
-    assertThat(lobby.ballsIn(hall(1), 3_500))
+    assertThat(lobby.ballsIn(new WorldLobby.ChannelKey("lounge", 1), 3_500))
         .singleElement()
         .satisfies(
             b -> {
@@ -326,24 +336,25 @@ class WorldLobbyTest {
   @Test
   void 멀리서_찬_공은_무시한다() {
     WorldLobby lobby = new WorldLobby();
-    String a = lobby.join("hall", "a").orElseThrow().player().id();
+    String a = lobby.join("lounge", "a").orElseThrow().player().id();
     lobby.move(a, at(-20.0, null), 1_000);
 
     assertThat(lobby.moveBall(a, kick(3.5, 0.2), 1_000)).isEmpty();
-    assertThat(lobby.ballsIn(hall(1), 1_000)).isEmpty();
+    assertThat(lobby.ballsIn(new WorldLobby.ChannelKey("lounge", 1), 1_000)).isEmpty();
   }
 
   @Test
   void 멈춘_자리는_마지막으로_찬_사람만_정한다() {
     WorldLobby lobby = new WorldLobby();
-    String a = lobby.join("hall", "a").orElseThrow().player().id();
-    String b = lobby.join("hall", "b").orElseThrow().player().id();
+    String a = lobby.join("lounge", "a").orElseThrow().player().id();
+    String b = lobby.join("lounge", "b").orElseThrow().player().id();
     lobby.move(a, at(3.0, null), 1_000);
     lobby.moveBall(a, kick(3.5, 0.2), 1_000);
 
     assertThat(lobby.moveBall(b, restAt(40, 5), 2_000)).isEmpty();
-    assertThat(lobby.moveBall(a, restAt(9, 1), 5_000)).contains(hall(1));
-    assertThat(lobby.ballsIn(hall(1), 5_000))
+    assertThat(lobby.moveBall(a, restAt(9, 1), 5_000))
+        .contains(new WorldLobby.ChannelKey("lounge", 1));
+    assertThat(lobby.ballsIn(new WorldLobby.ChannelKey("lounge", 1), 5_000))
         .singleElement()
         .satisfies(ball -> assertThat(ball.x()).isEqualTo(9.0));
   }
@@ -351,7 +362,7 @@ class WorldLobbyTest {
   @Test
   void 공_번호_속도_지역이_맞지_않으면_무시한다() {
     WorldLobby lobby = new WorldLobby();
-    String a = lobby.join("hall", "a").orElseThrow().player().id();
+    String a = lobby.join("lounge", "a").orElseThrow().player().id();
     lobby.move(a, at(3.0, null), 1_000);
 
     assertThat(
@@ -371,7 +382,7 @@ class WorldLobbyTest {
   @Test
   void 공_소식이_너무_잦으면_무시한다() {
     WorldLobby lobby = new WorldLobby();
-    String a = lobby.join("hall", "a").orElseThrow().player().id();
+    String a = lobby.join("lounge", "a").orElseThrow().player().id();
     lobby.move(a, at(3.0, null), 1_000);
 
     assertThat(lobby.moveBall(a, kick(3.5, 0.2), 1_000)).isPresent();
@@ -383,13 +394,13 @@ class WorldLobbyTest {
   @Test
   void 채널마다_공이_따로다() {
     WorldLobby lobby = new WorldLobby();
-    String a = lobby.join("hall", "a").orElseThrow().player().id();
+    String a = lobby.join("lounge", "a").orElseThrow().player().id();
     String n = lobby.join("neon", "n").orElseThrow().player().id();
     lobby.move(a, at(3.0, null), 1_000);
     lobby.move(n, at(3.0, null), 1_000);
     lobby.moveBall(a, kick(3.5, 0.2), 1_000);
 
-    assertThat(lobby.ballsIn(hall(1), 1_000)).hasSize(1);
+    assertThat(lobby.ballsIn(new WorldLobby.ChannelKey("lounge", 1), 1_000)).hasSize(1);
     assertThat(lobby.ballsIn(new WorldLobby.ChannelKey("neon", 1), 1_000)).isEmpty();
   }
 
@@ -563,8 +574,8 @@ class WorldLobbyTest {
   @Test
   void 공은_굴러갈_수_없는_곳으로_끌어올_수_없다() {
     WorldLobby lobby = new WorldLobby();
-    String a = lobby.join("hall", "a").orElseThrow().player().id();
-    String b = lobby.join("hall", "b").orElseThrow().player().id();
+    String a = lobby.join("lounge", "a").orElseThrow().player().id();
+    String b = lobby.join("lounge", "b").orElseThrow().player().id();
     lobby.move(a, at(3.0, null), 1_000);
     lobby.moveBall(a, kick(3.5, 0.2), 1_000); // 초속 4로 굴러간다
     lobby.moveBall(a, restAt(9, 0.2), 4_000); // 3초 뒤 9에 멈췄다
@@ -580,7 +591,7 @@ class WorldLobbyTest {
   @Test
   void 공마다_따로_간격을_센다() {
     WorldLobby lobby = new WorldLobby();
-    String a = lobby.join("hall", "a").orElseThrow().player().id();
+    String a = lobby.join("lounge", "a").orElseThrow().player().id();
     lobby.move(a, at(3.0, null), 1_000);
 
     assertThat(lobby.moveBall(a, kick(3.5, 0.2), 1_000)).isPresent();
