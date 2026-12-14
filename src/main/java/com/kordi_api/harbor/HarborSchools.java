@@ -87,6 +87,15 @@ final class HarborSchools {
   private static final int[][] NEIGHBORS = {{-1, 0}, {0, -1}, {0, 1}, {1, 0}};
 
   static Chase chase(String site, Shadow home, FishingEncounters.Species profile, long at) {
+    return chase(site, home, profile, at, Map.of());
+  }
+
+  static Chase chase(
+      String site,
+      Shadow home,
+      FishingEncounters.Species profile,
+      long at,
+      Map<String, HarborLedger.Replacement> replacements) {
     boolean fleeing = profile.role().equals("school");
     if (site.equals("stream") || (!fleeing && !profile.role().equals("hunter"))) return null;
     double best = 5.6;
@@ -99,7 +108,11 @@ final class HarborSchools {
           z = other.point.z() - home.point.z(),
           d = Math.hypot(x, z);
       if (d >= best) continue;
-      var p = FishingEncounters.CATALOG.species().get(species(site, other.x, other.z, at).id());
+      int generation = generation(other, at, replacements);
+      var p =
+          FishingEncounters.CATALOG
+              .species()
+              .get(species(site, other.x, other.z, at, generation).id());
       if (!p.role().equals(fleeing ? "hunter" : "school")
           || !FishingEncounters.swimmable(site, other.point, p)) continue;
       for (double t = .25; t < 1; t += .25)
@@ -158,9 +171,30 @@ final class HarborSchools {
   }
 
   static HarborCatalog.Fish species(String site, int cellX, int cellZ, long school) {
+    return species(site, cellX, cellZ, school, 0);
+  }
+
+  static long schoolHour(String key, long at) {
+    var coords = key.split(":", 2);
+    return schoolHour(Integer.parseInt(coords[0]), Integer.parseInt(coords[1]), at);
+  }
+
+  static int generation(Shadow home, long at, Map<String, HarborLedger.Replacement> replacements) {
+    var entry = replacements.get(home.key());
+    return entry != null && entry.hour() == schoolHour(home.x, home.z, at) ? entry.generation() : 0;
+  }
+
+  static HarborCatalog.Fish species(
+      String site, int cellX, int cellZ, long school, int generation) {
     long hour = schoolHour(cellX, cellZ, school);
     int salt = "front".equals(site) ? 0x27d4eb2d : "north".equals(site) ? 0x165667b1 : 0x85ebca77;
-    int hash = mix(cellX * 0x632be5ab ^ cellZ * 0x9e3779b1 ^ (int) hour * 0x94d049bb ^ salt);
+    int hash =
+        mix(
+            cellX * 0x632be5ab
+                ^ cellZ * 0x9e3779b1
+                ^ (int) hour * 0x94d049bb
+                ^ salt
+                ^ generation * 0x7f4a7c15);
     var home = cell(cellX, cellZ);
     String habitat = home == null ? null : HallFishingWater.schoolHabitat(site, home.point);
     long start = hour * 3_600_000L;

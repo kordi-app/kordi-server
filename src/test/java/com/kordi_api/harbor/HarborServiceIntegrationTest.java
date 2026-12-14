@@ -98,10 +98,16 @@ class HarborServiceIntegrationTest {
     assertThat(reopened.basket).containsEntry(fish, 0);
     assertThat(reopened.discovered).containsEntry(fish, 1);
     assertThat(reopened.records.get(fish).last())
-        .isEqualTo(HarborLedger.specimen(fish, cast.shadow(), cast.school()));
+        .isEqualTo(
+            HarborLedger.specimen(
+                fish, cast.shadow(), cast.school(), cast.encounter().generation()));
+    assertThat(reopened.replacements.get(cast.shadow()).generation())
+        .isEqualTo(cast.encounter().generation() + 1);
     assertThat(reopened.records.get(fish).longest())
         .isEqualTo(reopened.records.get(fish).heaviest());
-    assertThat(harbor.get(player()).ledger().donated).isEmpty();
+    var other = harbor.get(player()).ledger();
+    assertThat(other.donated).isEmpty();
+    assertThat(other.replacements).isEmpty();
   }
 
   @Test

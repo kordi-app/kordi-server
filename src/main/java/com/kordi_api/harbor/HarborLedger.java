@@ -23,9 +23,14 @@ public class HarborLedger {
   public Map<String, FishRecord> records = new HashMap<>();
 
   static Specimen specimen(String fish, String key, long at) {
+    return specimen(fish, key, at, 0);
+  }
+
+  static Specimen specimen(String fish, String key, long at, int generation) {
     var cell = (key == null ? "0:0" : key).split(":");
     int x = Integer.parseInt(cell[0]), z = Integer.parseInt(cell[1]);
     int seed = (fish + ":" + x + ":" + z + ":" + HarborSchools.schoolHour(x, z, at)).hashCode();
+    seed ^= generation * 0x6a09e667;
     seed = (seed ^ (seed >>> 16)) * 0x7feb352d;
     seed ^= seed >>> 15;
     double scale = .7 + (seed & 1023) / 1705.0;
@@ -44,7 +49,8 @@ public class HarborLedger {
         specimen(
             fish,
             line.shadow(),
-            line.school() != null ? line.school() : line.started() != null ? line.started() : now);
+            line.school() != null ? line.school() : line.started() != null ? line.started() : now,
+            line.encounter() == null ? 0 : line.encounter().generation());
     var old = records.get(fish);
     records.put(
         fish,
@@ -59,6 +65,10 @@ public class HarborLedger {
   public Set<String> donated = new LinkedHashSet<>();
   public Set<String> models = new LinkedHashSet<>();
   public Map<String, Long> shy = new HashMap<>();
+
+  public record Replacement(long hour, int generation) {}
+
+  public Map<String, Replacement> replacements = new HashMap<>();
   public int bait;
   public List<String> recentCasts = new ArrayList<>();
   public String food = "basic";
@@ -148,9 +158,20 @@ public class HarborLedger {
     basket.forEach((fish, count) -> discovered.merge(fish, count, Math::max));
   }
 
-  private void markShy(String key, long now) {
+  /** Ending an encounter consumes the resident even if the angler missed the bite. */
+  private void finishShadow(Cast line, long now) {
     shy.values().removeIf(until -> until <= now);
-    if (key != null) shy.put(key, now + HarborSchools.COOLDOWN);
+    if (line == null || line.shadow() == null) return;
+    String key = line.shadow();
+    if (now < line.end() + HarborSchools.COOLDOWN) shy.put(key, now + HarborSchools.COOLDOWN);
+    replacements
+        .entrySet()
+        .removeIf(e -> e.getValue().hour() != HarborSchools.schoolHour(e.getKey(), now));
+    long hour = HarborSchools.schoolHour(key, line.school() == null ? now : line.school());
+    if (hour == HarborSchools.schoolHour(key, now)) {
+      int generation = line.encounter() == null ? 0 : line.encounter().generation();
+      replacements.put(key, new Replacement(hour, generation + 1));
+    }
   }
 
   private static long day(long now) {
@@ -175,7 +196,7 @@ public class HarborLedger {
         if (recentCasts.size() >= 64) recentCasts.removeFirst();
         recentCasts.add(a.id());
         finishEncounter(cast, now);
-        markShy(cast == null ? null : cast.shadow(), now);
+        finishShadow(cast, now);
         if (a.target() == null) {
           if (Boolean.TRUE.equals(a.hunt())) throw invalid();
           long bite = now + 1700 + random.nextInt(2001);
@@ -220,6 +241,7 @@ public class HarborLedger {
                 food,
                 baited,
                 shy,
+                replacements,
                 baitLosses.getOrDefault(a.site(), 0),
                 upgraded,
                 random);
@@ -235,7 +257,13 @@ public class HarborLedger {
             || now > cast.end()) yield Receipt.of("stale");
         cast =
             FishingEncounters.search(
-                cast, now, shy, baitLosses.getOrDefault(cast.site(), 0), upgraded, random);
+                cast,
+                now,
+                shy,
+                replacements,
+                baitLosses.getOrDefault(cast.site(), 0),
+                upgraded,
+                random);
         yield Receipt.of("cast");
       }
       case "equipFood" -> {
@@ -249,7 +277,7 @@ public class HarborLedger {
         var current = cast;
         cast = null;
         finishEncounter(current, now);
-        markShy(current.shadow(), now);
+        finishShadow(current, now);
         if (Boolean.TRUE.equals(current.dry())) yield Receipt.of("retracted");
         if (now < current.bite()) yield Receipt.of("early");
         if (current.encounter() != null && "stolen".equals(current.encounter().outcome()))

@@ -63,7 +63,13 @@ final class FishingEncounters {
       int arrival,
       Point via,
       int[] taps,
-      Boolean baited) {}
+      Boolean baited,
+      Integer generation) {
+    Encounter {
+      // Stored lines created before resident replacement had no generation field.
+      if (generation == null) generation = 0;
+    }
+  }
 
   static final Catalog CATALOG =
       JsonMapper.builder()
@@ -75,7 +81,7 @@ final class FishingEncounters {
   private record Route(double distance, Point via) {}
 
   private record Candidate(
-      String key, String fish, Point from, Route route, int notice, int travel) {}
+      String key, String fish, Point from, Route route, int notice, int travel, int generation) {}
 
   private static double distance(Point a, Point b) {
     return Math.hypot(a.x() - b.x(), a.z() - b.z());
@@ -149,7 +155,23 @@ final class FishingEncounters {
       int streak,
       boolean upgraded,
       RandomGenerator rng) {
-    return scan(id, site, target, at, food, bait, shy, streak, upgraded, rng, at, false);
+    return cast(id, site, target, at, food, bait, shy, Map.of(), streak, upgraded, rng);
+  }
+
+  static HarborLedger.Cast cast(
+      String id,
+      String site,
+      Point target,
+      long at,
+      String food,
+      boolean bait,
+      Map<String, Long> shy,
+      Map<String, HarborLedger.Replacement> replacements,
+      int streak,
+      boolean upgraded,
+      RandomGenerator rng) {
+    return scan(
+        id, site, target, at, food, bait, shy, replacements, streak, upgraded, rng, at, false);
   }
 
   static HarborLedger.Cast waiting(
@@ -185,13 +207,15 @@ final class FishingEncounters {
             delay,
             null,
             new int[0],
-            bait));
+            bait,
+            0));
   }
 
   static HarborLedger.Cast search(
       HarborLedger.Cast line,
       long now,
       Map<String, Long> shy,
+      Map<String, HarborLedger.Replacement> replacements,
       int streak,
       boolean upgraded,
       RandomGenerator rng) {
@@ -205,6 +229,7 @@ final class FishingEncounters {
             encounter.food(),
             Boolean.TRUE.equals(encounter.baited()),
             shy,
+            replacements,
             streak,
             upgraded,
             rng,
@@ -231,6 +256,7 @@ final class FishingEncounters {
       String food,
       boolean bait,
       Map<String, Long> shy,
+      Map<String, HarborLedger.Replacement> replacements,
       int streak,
       boolean upgraded,
       RandomGenerator rng,
@@ -253,7 +279,8 @@ final class FishingEncounters {
         if (home == null
             || distance(home.point(), target) > scan
             || shy.getOrDefault(home.key(), 0L) > at) continue;
-        String fish = HarborSchools.species(site, x, z, school).id();
+        int generation = HarborSchools.generation(home, school, replacements);
+        String fish = HarborSchools.species(site, x, z, school, generation).id();
         Species p = CATALOG.species.get(fish);
         if (!swimmable(site, home.point(), p)) continue;
 
@@ -266,7 +293,7 @@ final class FishingEncounters {
                 * (bait ? 1.25 : 1)
                 * com.kordi_api.world.WorldClock.feedingFactor(fish, p.food, at);
         if (distance(home.point(), target) > radius + SwimRoute.range(p, true)) continue;
-        var chase = HarborSchools.chase(site, home, p, school);
+        var chase = HarborSchools.chase(site, home, p, school, replacements);
         var patrol = new SwimRoute(site, home, p);
         double threshold = rng.nextDouble();
         boolean startled = rng.nextDouble() < p.spook;
@@ -302,7 +329,7 @@ final class FishingEncounters {
               || notice < best.notice
               || travel < best.travel
               || (travel == best.travel && home.key().compareTo(best.key) < 0))
-            best = new Candidate(home.key(), fish, pose.point(), route, notice, travel);
+            best = new Candidate(home.key(), fish, pose.point(), route, notice, travel, generation);
           break;
         }
       }
@@ -330,7 +357,8 @@ final class FishingEncounters {
               searchEnd,
               null,
               new int[0],
-              bait));
+              bait,
+              0));
     Species winner = CATALOG.species.get(best.fish);
     String style = winner.behavior;
     Rule rule = CATALOG.behaviors.get(style);
@@ -362,7 +390,8 @@ final class FishingEncounters {
             elapsed + arrival,
             best.route.via,
             taps,
-            bait);
+            bait,
+            best.generation);
     long end =
         bite + (stolen ? 0 : sample(rule.windowMin, rule.windowMax, rng) + (upgraded ? 800 : 0));
     return new HarborLedger.Cast(
