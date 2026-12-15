@@ -280,6 +280,110 @@ class WorldSocketHandlerTest {
   }
 
   @Test
+  void verifiedTakeoverRemovesTheOldPlayerBeforeAnnouncingTheNewOne() throws Exception {
+    FakeSession observer = connect("1.1.1.1", "same");
+    FakeSession desktop = connect("1.1.1.1", "same"); // welcome-first client
+    authenticate(desktop, 7L);
+    String oldId = idOf(desktop);
+
+    FakeSession phone = awaitingMember("2.2.2.2");
+    assertThat(phone.sent).isEmpty();
+    assertThat(lobby.totalPlayers()).isEqualTo(2);
+    assertThat(observer.count("join")).isOne();
+    authenticate(phone, 7L);
+
+    assertThat(desktop.closedWith.getCode()).isEqualTo(1013);
+    assertThat(desktop.closedWith.getReason()).isEqualTo("replaced");
+    assertThat(observer.types()).containsSubsequence("join", "leave", "join", "look");
+    assertThat(observer.last("leave").path("id").asString()).isEqualTo(oldId);
+    assertThat(observer.last("join").path("p").path("id").asString()).isEqualTo(idOf(phone));
+    assertThat(phone.last("welcome").path("players").size()).isEqualTo(2);
+    assertThat(lobby.playersIn(new WorldLobby.ChannelKey("hall", 1)))
+        .extracting(WorldPlayer::id)
+        .containsExactlyInAnyOrder(idOf(observer), idOf(phone));
+
+    handler.afterConnectionClosed(desktop, CloseStatus.NORMAL);
+    handler.handleTextMessage(desktop, new TextMessage("{\"t\":\"ping\"}"));
+    assertThat(desktop.count("clock")).isZero();
+    assertThat(observer.count("leave")).isOne();
+    FakeSession next = connectLounge("3.3.3.3", "same", 3);
+    authenticate(next, 7L);
+    assertThat(phone.closedWith.getReason()).isEqualTo("replaced");
+    assertThat(lobby.playersPerRegion()).containsEntry("hall", 1).containsEntry("lounge", 1);
+  }
+
+  @Test
+  void onlyValidTicketsForTheSameUserCanTakeOver() throws Exception {
+    FakeSession first = connect("1.1.1.1", "same");
+    FakeSession second = connect("1.1.1.1", "same");
+    authenticate(first, 1L);
+    authenticate(second, 2L);
+    authenticate(second, 1L); // a live socket cannot change identity
+    FakeSession invalid = awaitingMember("1.1.1.1");
+    handler.handleTextMessage(invalid, new TextMessage("{\"t\":\"auth\",\"ticket\":\"bad\"}"));
+    assertThat(invalid.isOpen()).isFalse();
+    assertThat(first.isOpen()).isTrue();
+    assertThat(second.isOpen()).isTrue();
+    assertThat(lobby.totalPlayers()).isEqualTo(2);
+  }
+
+  @Test
+  void waitingForATicketDoesNotOccupyASeatOrSurviveTheIdleSweep() throws Exception {
+    FakeSession pending = awaitingMember("1.1.1.1");
+    pending.getAttributes().put("connectedAt", System.currentTimeMillis() - 60_000);
+    handler.handleTextMessage(pending, new TextMessage("{\"t\":\"ping\"}"));
+    handler.closeIdleSessions();
+    assertThat(pending.isOpen()).isFalse();
+    assertThat(pending.getAttributes()).doesNotContainKey("clientIp");
+    assertThat(lobby.totalPlayers()).isZero();
+  }
+
+  @Test
+  void concurrentTicketsLeaveOnlyOnePlayer() throws Exception {
+    FakeSession a = awaitingMember("1.1.1.1");
+    FakeSession b = awaitingMember("2.2.2.2");
+    var start = new CountDownLatch(1);
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var first =
+          executor.submit(
+              () -> {
+                start.await();
+                authenticate(a, 5L);
+                return null;
+              });
+      var second =
+          executor.submit(
+              () -> {
+                start.await();
+                authenticate(b, 5L);
+                return null;
+              });
+      start.countDown();
+      first.get(5, TimeUnit.SECONDS);
+      second.get(5, TimeUnit.SECONDS);
+    }
+    assertThat(List.of(a, b)).filteredOn(FakeSession::isOpen).hasSize(1);
+    assertThat(lobby.totalPlayers()).isOne();
+    assertThat(lobby.playersIn(new WorldLobby.ChannelKey("hall", 1)))
+        .extracting(WorldPlayer::id)
+        .containsExactly(idOf(a.isOpen() ? a : b));
+  }
+
+  private FakeSession awaitingMember(String ip) throws Exception {
+    FakeSession session = new FakeSession(ip, "same", 3);
+    session.member = true;
+    handler.afterConnectionEstablished(session);
+    return session;
+  }
+
+  private void authenticate(FakeSession session, long userId) {
+    handler.handleTextMessage(
+        session,
+        new TextMessage(
+            json.writeValueAsString(Map.of("t", "auth", "ticket", tickets.issue(userId)))));
+  }
+
+  @Test
   void 가짜_입장권이면_이름이_바뀌지_않는다() throws Exception {
     FakeSession alice = connect("1.1.1.1", "alice");
     handler.handleTextMessage(alice, new TextMessage("{\"t\":\"auth\",\"ticket\":\"nope\"}"));
@@ -630,6 +734,7 @@ class WorldSocketHandlerTest {
 
     final Integer version;
     String region = "hall";
+    boolean member;
 
     FakeSession(String ip, String name, Integer version) {
       this.ip = ip;
@@ -696,6 +801,7 @@ class WorldSocketHandlerTest {
               + region
               + "&name="
               + name
+              + (member ? "&member=1" : "")
               + (version == null ? "" : "&v=" + version));
     }
 

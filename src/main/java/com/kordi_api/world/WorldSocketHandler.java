@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
@@ -77,8 +78,8 @@ import tools.jackson.databind.json.JsonMapper;
  *       </ul>
  * </ul>
  *
- * 인증 없이 누구나 입장한다(홈 화면이 공개 페이지). 비회원 이름은 표시용이며 검증하지 않고, 입장권으로 로그인을 밝히면 DB 닉네임으로 덮어쓴다. 입장권으로 로그인을 밝힌
- * 소켓만 코스 기록이 랭킹에 저장된다.
+ * 비회원은 바로 입장한다. 회원(?member=1)은 첫 메시지로 입장권을 보내고, 이전 접속을 정리한 뒤에만 월드에 보인다. 기존 클라이언트가 입장 후 보낸 입장권에도 같은
+ * 계정당 한 자리 규칙을 적용한다.
  *
  * <p>보내기는 소켓마다 {@link WorldOutbox}에 넣기만 하므로, 느린 클라이언트가 타이머나 다른 사람의 전송을 붙잡지 못한다. 애플리케이션이 멈출 때는 모든
  * 소켓을 1001(GOING_AWAY)로 닫아 클라이언트가 곧바로 다시 붙게 한다.
@@ -148,6 +149,12 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
   private final GuestWorldVisits guestVisits;
   private final Map<String, WorldOutbox> sessions = new ConcurrentHashMap<>();
 
+  private final Set<WebSocketSession> awaitingTicket = ConcurrentHashMap.newKeySet();
+  private final Map<Long, WebSocketSession> members = new HashMap<>();
+
+  // 기존 클라이언트도 1013에는 자동 재접속하지 않는다. 새 클라이언트는 사유로 정원 초과와 구분한다.
+  private static final CloseStatus REPLACED = CloseStatus.SERVICE_OVERLOAD.withReason("replaced");
+
   /** 소켓마다 보내는 일을 맡는 가상 스레드 (테스트에서는 바꿔 끼운다) */
   private Executor sendExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
@@ -168,6 +175,20 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
     rawSession.getAttributes().put(CLIENT_IP, ip);
     rawSession.getAttributes().put(CONNECTED_AT, now());
     rawSession.getAttributes().put(PROTOCOL, protocolOf(queryParam(rawSession, "v")));
+    if ("1".equals(queryParam(rawSession, "member"))) {
+      synchronized (members) {
+        if (awaitingTicket.size() < WorldLobby.MAX_TOTAL) {
+          awaitingTicket.add(rawSession);
+          return;
+        }
+      }
+      disconnect(rawSession, CloseStatus.SERVICE_OVERLOAD.withReason("full"));
+      return;
+    }
+    join(rawSession);
+  }
+
+  private void join(WebSocketSession rawSession) {
     var seat =
         lobby.join(
             queryParam(rawSession, "region"),
@@ -225,13 +246,25 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
   @Override
   protected void handleTextMessage(WebSocketSession session, TextMessage message) {
     String id = (String) session.getAttributes().get(PLAYER_ID);
-    if (id == null || message.getPayloadLength() > MAX_INCOMING_LENGTH) {
+    if (message.getPayloadLength() > MAX_INCOMING_LENGTH) {
       return;
     }
-    session.getAttributes().put(LAST_SEEN, now());
+    if (id == null && !awaitingTicket.contains(session)) return;
+    if (id != null) session.getAttributes().put(LAST_SEEN, now());
     try {
       var node = jsonMapper.readTree(message.getPayload());
       String type = node.path("t").asString("");
+      if ("auth".equals(type)) {
+        if (session.getAttributes().containsKey(USER_ID)) return;
+        var user = ticketService.redeem(node.path("ticket").asString(null));
+        if (user.isPresent()) {
+          authenticate(session, user.get(), node.path("courierSession").asString(null));
+        } else if (id == null) {
+          disconnect(session, CloseStatus.POLICY_VIOLATION.withReason("invalid ticket"));
+        }
+        return;
+      }
+      if (id == null) return;
       if ("guestVisit".equals(type)) {
         recordGuestVisit(session, node.path("visitId").asString(""));
         return;
@@ -333,18 +366,6 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
         return;
       }
       if ("tailor".equals(type)) return; // Old clients may still send locally fitted items.
-      if ("auth".equals(type)) {
-        ticketService
-            .redeem(node.path("ticket").asString(null))
-            .ifPresent(
-                userId -> {
-                  session.getAttributes().put(USER_ID, userId);
-                  lobby.associateHarborMember(
-                      id, userId, node.path("courierSession").asString(null), now());
-                  identify(id, userId);
-                });
-        return;
-      }
       WorldMove move = jsonMapper.treeToValue(node, WorldMove.class);
       long now = now();
       if (lobby.move(id, move, now)) {
@@ -501,6 +522,27 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
                 result.retryable())));
   }
 
+  private void authenticate(WebSocketSession session, long userId, String courierSession) {
+    String id;
+    // 같은 계정의 동시 입장과 늦은 닫힘 알림을 직렬화한다. 입장권 검증과 DB 조회는 잠금 밖에서 한다.
+    synchronized (members) {
+      var attrs = session.getAttributes();
+      if (attrs.containsKey(USER_ID)) return;
+      boolean joining = awaitingTicket.remove(session);
+      // 입장권을 확인하는 사이 연결이 닫히거나 대기 시간이 끝났을 수 있다.
+      if (!joining && !attrs.containsKey(PLAYER_ID)) return;
+      WebSocketSession previous = members.put(userId, session);
+      attrs.put(USER_ID, userId);
+      attrs.put(LAST_SEEN, now());
+      if (previous != null) disconnect(previous, REPLACED);
+      if (joining) join(session);
+      id = (String) attrs.get(PLAYER_ID);
+      if (id == null) return;
+      lobby.associateHarborMember(id, userId, courierSession, now());
+    }
+    identify(id, userId);
+  }
+
   /**
    * 회원임이 밝혀지면 표시 이름을 DB 닉네임으로 덮어쓰고(입장 때 보낸 이름은 아무거나 쓸 수 있으므로) 저장된 모습을 입혀 같은 채널에 알린다. 둘 중 하나를 못 읽어도
    * 나머지는 반영한다.
@@ -625,19 +667,23 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
 
   /** 자리·IP 몫 반납, 퇴장 알림. 여러 번 불려도 한 번만 한다 (속성을 꺼내며 확인). */
   private void cleanup(WebSocketSession session) {
-    String ip = (String) session.getAttributes().remove(CLIENT_IP);
-    if (ip != null) {
+    String id;
+    WorldLobby.ChannelKey channel;
+    synchronized (members) {
+      var attrs = session.getAttributes();
+      String ip = (String) attrs.remove(CLIENT_IP);
+      if (ip == null) return;
       connectionLimiter.release(ip);
+      awaitingTicket.remove(session);
+      Long userId = (Long) attrs.remove(USER_ID);
+      if (userId != null) members.remove(userId, session);
+      id = (String) attrs.remove(PLAYER_ID);
+      if (id == null) return;
+      sessions.remove(id);
+      courseTimer.forget(id);
+      channel = lobby.leave(id).orElse(null);
     }
-    String id = (String) session.getAttributes().remove(PLAYER_ID);
-    if (id == null) {
-      return;
-    }
-    sessions.remove(id);
-    courseTimer.forget(id);
-    lobby
-        .leave(id)
-        .ifPresent(channel -> broadcastToChannel(channel, Map.of("t", "leave", "id", id), id));
+    if (channel != null) broadcastToChannel(channel, Map.of("t", "leave", "id", id), id);
   }
 
   @Override
@@ -661,6 +707,11 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
   void closeIdleSessions() {
     long now = now();
     lobby.expireCourierSessions(now);
+    for (var session : awaitingTicket) {
+      if (isIdle(session.getAttributes(), now) && awaitingTicket.remove(session)) {
+        disconnect(session, CloseStatus.POLICY_VIOLATION.withReason("idle"));
+      }
+    }
     sessions
         .values()
         .forEach(
@@ -730,6 +781,7 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
   @Override
   public void stop() {
     running = false;
+    awaitingTicket.forEach(session -> disconnect(session, CloseStatus.GOING_AWAY));
     List.copyOf(sessions.values())
         .forEach(
             outbox -> {
