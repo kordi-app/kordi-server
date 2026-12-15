@@ -43,6 +43,41 @@ class WorldLobbyTest {
   }
 
   @Test
+  void citadelOnlyRelaysPassengersOnTheCurrentDeckInBothDirections() {
+    var lobby = new WorldLobby();
+    var seat = lobby.join("citadel", "rider").orElseThrow();
+    var id = seat.player().id();
+    var key = seat.channel();
+    var car = WorldContract.RULES.citadel().lift();
+    long leg = car.durationMs() + car.dwellMs();
+    for (long i = 2; i <= 3; i++) {
+      long start = leg * i;
+      long now = start + car.durationMs() / 4;
+      double from = i == 2 ? car.low() : car.high();
+      double to = i == 2 ? car.high() : car.low();
+      double deck = from + (to - from) / 4;
+      var stale = new WorldMove(car.x(), deck, car.z(), 0., null, null, start - leg);
+      assertThat(lobby.move(id, stale, now)).isTrue();
+      assertThat(lobby.playersIn(key)).extracting(WorldPlayer::ride).containsOnlyNulls();
+      var ride = new WorldMove(car.x(), deck, car.z(), 0., null, null, start);
+      assertThat(lobby.move(id, ride, now + 100)).isTrue();
+      assertThat(lobby.playersIn(key)).extracting(WorldPlayer::ride).containsExactly(start);
+      var offDeck = new WorldMove(car.x() + 2, deck, car.z(), 0., null, null, start);
+      assertThat(lobby.move(id, offDeck, now + 200)).isTrue();
+      assertThat(lobby.playersIn(key)).extracting(WorldPlayer::ride).containsOnlyNulls();
+      var airborne = new WorldMove(car.x(), deck + 4, car.z(), 0., null, null, start);
+      assertThat(lobby.move(id, airborne, now + 300)).isTrue();
+      assertThat(lobby.playersIn(key)).extracting(WorldPlayer::ride).containsOnlyNulls();
+      var landing = new WorldMove(car.x(), to, car.z(), 0., null, null, start);
+      long end = start + car.durationMs();
+      assertThat(lobby.move(id, landing, end)).isTrue();
+      assertThat(lobby.playersIn(key)).extracting(WorldPlayer::ride).containsExactly(start);
+      assertThat(lobby.move(id, landing, end + 100)).isTrue();
+      assertThat(lobby.playersIn(key)).extracting(WorldPlayer::ride).containsOnlyNulls();
+    }
+  }
+
+  @Test
   void liftOnlyDepartsFromItsCurrentStopOncePerTrip() {
     var lobby = new WorldLobby();
     var a = lobby.join("hall", "a").orElseThrow().player().id();
