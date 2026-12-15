@@ -1,5 +1,6 @@
 package com.kordi_api.world;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.Map;
 
 /**
@@ -18,7 +19,8 @@ public record WorldPlayer(
     Integer m,
     String e,
     WorldLook look,
-    Map<String, String> tailoring) {
+    Map<String, String> tailoring,
+    @JsonInclude(JsonInclude.Include.NON_NULL) Long ride) {
 
   public WorldPlayer {
     tailoring = tailoring == null ? Map.of() : Map.copyOf(tailoring);
@@ -34,19 +36,23 @@ public record WorldPlayer(
       Integer m,
       String e,
       WorldLook look) {
-    this(id, name, x, y, z, h, m, e, look, Map.of());
+    this(id, name, x, y, z, h, m, e, look, Map.of(), null);
   }
 
   public WorldPlayer moved(double x, double y, double z, double h, Integer m, String e) {
-    return new WorldPlayer(id, name, x, y, z, h, m, e, look, tailoring);
+    return moved(x, y, z, h, m, e, null);
+  }
+
+  WorldPlayer moved(double x, double y, double z, double h, Integer m, String e, Long ride) {
+    return new WorldPlayer(id, name, x, y, z, h, m, e, look, tailoring, ride);
   }
 
   public WorldPlayer named(String name) {
-    return new WorldPlayer(id, name, x, y, z, h, m, e, look, tailoring);
+    return new WorldPlayer(id, name, x, y, z, h, m, e, look, tailoring, ride);
   }
 
   public WorldPlayer dressed(WorldLook look) {
-    return new WorldPlayer(id, name, x, y, z, h, m, e, look, tailoring);
+    return new WorldPlayer(id, name, x, y, z, h, m, e, look, tailoring, ride);
   }
 
   String equippedHeadwear() {
@@ -54,6 +60,6 @@ public record WorldPlayer(
   }
 
   public WorldPlayer tailored(Map<String, String> next) {
-    return new WorldPlayer(id, name, x, y, z, h, m, e, look, next);
+    return new WorldPlayer(id, name, x, y, z, h, m, e, look, next, ride);
   }
 }

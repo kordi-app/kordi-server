@@ -22,6 +22,8 @@ public record WorldContract(
     List<String> emotes,
     Bounds bounds,
     Movement movement,
+    Lift lift,
+    Spring spring,
     Balls balls,
     CourseRules course,
     WarpStones warpStones,
@@ -138,6 +140,18 @@ public record WorldContract(
       return closest;
     }
   }
+
+  public record Spring(double x, double z, double swimRx, double swimRz, double northHomeZ) {}
+
+  public record Lift(
+      double x,
+      double z,
+      double low,
+      double high,
+      long durationMs,
+      long dwellMs,
+      double reach,
+      double upperPadZ) {}
 
   public record Altar(double x, double z, double reach, double minY) {}
 

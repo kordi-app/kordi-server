@@ -7,6 +7,67 @@ import org.junit.jupiter.api.Test;
 
 class WorldLobbyTest {
 
+  @Test
+  void liftOnlyDepartsFromItsCurrentStopOncePerTrip() {
+    var lobby = new WorldLobby();
+    var a = lobby.join("hall", "a").orElseThrow().player().id();
+    var b = lobby.join("hall", "b").orElseThrow().player().id();
+    for (int i = 2; i < WorldLobby.CHANNEL_CAPACITY; i++) lobby.join("hall", "peer");
+    var other = lobby.join("hall", "other").orElseThrow().channel();
+    var rules = WorldContract.RULES.lift();
+    var top = new WorldMove(rules.x(), rules.high(), rules.z(), 0.0, null, null);
+    lobby.move(a, top, 1000);
+    lobby.move(b, top, 1000);
+    long start = 2000;
+    long end = start + rules.durationMs();
+    assertThat(lobby.requestLift(a, 0, null, start).orElseThrow().changed()).isTrue();
+    assertThat(lobby.requestLift(b, 0, null, start).orElseThrow().changed()).isFalse();
+    assertThat(lobby.liftIn(other).toTop()).isTrue();
+    var riding = new WorldMove(rules.x(), 14.85, rules.z(), 0.0, null, null, start);
+    assertThat(lobby.move(a, riding, start + 100)).isTrue();
+    assertThat(lobby.playersIn(hall(1))).anyMatch(p -> p.id().equals(a) && p.ride() != null);
+    assertThat(lobby.move(a, top, start + 200)).isTrue();
+    assertThat(lobby.playersIn(hall(1))).allMatch(p -> p.ride() == null);
+    assertThat(lobby.requestLift(a, start, null, end).orElseThrow().changed()).isFalse();
+    lobby.move(b, new WorldMove(rules.x(), rules.low(), rules.z(), 0.0, null, null), end - 100);
+    assertThat(lobby.requestLift(b, start, null, end - 1).orElseThrow().changed()).isFalse();
+    assertThat(lobby.requestLift(b, 0, null, end).orElseThrow().changed()).isFalse();
+    var up = lobby.requestLift(b, start, null, end).orElseThrow();
+    assertThat(up.changed()).isTrue();
+    assertThat(up.trip().toTop()).isTrue();
+  }
+
+  @Test
+  void callsFinishInOrderAndRepeatedPressesCannotBounceTheLift() {
+    var lobby = new WorldLobby();
+    var low = lobby.join("hall", "low").orElseThrow().player().id();
+    var high = lobby.join("hall", "high").orElseThrow().player().id();
+    var rule = WorldContract.RULES.lift();
+    long start = 9000;
+    long arrival = start + rule.durationMs();
+    long next = arrival + rule.dwellMs();
+    assertThat(lobby.requestLift(low, 0, false, start).orElseThrow().changed()).isFalse();
+    lobby.move(low, new WorldMove(rule.x(), rule.low(), rule.z(), 0.0, null, null), start);
+    lobby.move(
+        high, new WorldMove(rule.x(), rule.high(), rule.upperPadZ(), 0.0, null, null), start);
+    var down = lobby.requestLift(low, 0, false, start).orElseThrow();
+    assertThat(down.changed()).isTrue();
+    assertThat(down.trip().toTop()).isFalse();
+    assertThat(lobby.requestLift(low, start, false, start + 1).orElseThrow().changed()).isFalse();
+    var queued = lobby.requestLift(high, 0, true, start + 2).orElseThrow();
+    assertThat(queued.changed()).isTrue();
+    assertThat(queued.trip().startedAt()).isEqualTo(start);
+    assertThat(queued.trip().nextAt()).isEqualTo(next);
+    assertThat(lobby.requestLift(high, start, true, start + 3).orElseThrow().changed()).isFalse();
+    assertThat(lobby.requestLift(low, start, null, arrival).orElseThrow().changed()).isFalse();
+    lobby.leave(high);
+    lobby.leave(low);
+    var schedule = lobby.liftIn(hall(1));
+    assertThat(schedule.at(next - 1).toTop()).isFalse();
+    assertThat(schedule.at(next)).isEqualTo(new WorldLobby.LiftTrip(next, true, 0));
+    assertThat(schedule.at(next + rule.durationMs()).toTop()).isTrue();
+  }
+
   private static WorldLobby.ChannelKey hall(int number) {
     return new WorldLobby.ChannelKey("hall", number);
   }

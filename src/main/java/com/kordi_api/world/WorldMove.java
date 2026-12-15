@@ -10,4 +10,8 @@ package com.kordi_api.world;
  * @param m 밟고 있는 건반의 MIDI 번호, 건반 밖이면 null
  * @param e 감정 표현, 없으면 null (허용 목록 밖의 값은 null로 취급)
  */
-public record WorldMove(Double x, Double y, Double z, Double h, Integer m, String e) {}
+public record WorldMove(Double x, Double y, Double z, Double h, Integer m, String e, Long ride) {
+  public WorldMove(Double x, Double y, Double z, Double h, Integer m, String e) {
+    this(x, y, z, h, m, e, null);
+  }
+}

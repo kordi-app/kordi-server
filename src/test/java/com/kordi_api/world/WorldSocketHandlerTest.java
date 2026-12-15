@@ -322,6 +322,29 @@ class WorldSocketHandlerTest {
   }
 
   @Test
+  void liftIsSharedByTheChannelEvenAfterTheRiderLeaves() throws Exception {
+    var rider = connect("1.1.1.1", "rider");
+    var peer = connect("2.2.2.2", "peer");
+    var elsewhere = connectLounge("3.3.3.3", "other", 3);
+    assertThat(peer.last("welcome").path("lift").path("toTop").asBoolean()).isTrue();
+    assertThat(elsewhere.last("welcome").has("lift")).isFalse();
+    var request = new TextMessage("{\"t\":\"lift\",\"startedAt\":0}");
+    handler.handleTextMessage(rider, request);
+    assertThat(peer.count("lift")).isZero();
+    lobby.move(idOf(rider), new WorldMove(-70.0, 15.25, -43.0, 0.0, null, null), 1000);
+    handler.handleTextMessage(rider, request);
+    var trip = peer.last("lift").path("lift");
+    assertThat(trip.path("startedAt").asLong()).isPositive();
+    assertThat(trip.path("toTop").asBoolean()).isFalse();
+    assertThat(rider.last("lift").path("lift")).isEqualTo(trip);
+    assertThat(elsewhere.count("lift")).isZero();
+    handler.afterConnectionClosed(rider, CloseStatus.NORMAL);
+    handler.afterConnectionClosed(peer, CloseStatus.NORMAL);
+    var late = connect("4.4.4.4", "late");
+    assertThat(late.last("welcome").path("lift")).isEqualTo(trip);
+  }
+
+  @Test
   void 찬_공은_같은_채널에_전해지고_나중에_온_사람은_입장할_때_받는다() throws Exception {
     FakeSession alice = connectLounge("1.1.1.1", "alice", 2);
     FakeSession bob = connectLounge("2.2.2.2", "bob", null);

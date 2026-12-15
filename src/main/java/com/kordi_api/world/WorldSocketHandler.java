@@ -200,6 +200,9 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
     welcome.put("guestVisits", true);
     welcome.put("guestActivity", true);
     welcome.put("fishFx", true);
+    if (WorldLobby.DEFAULT_REGION.equals(channel.region())) {
+      welcome.put("lift", lobby.liftIn(channel).at(now()));
+    }
     welcome.put("serverTime", now());
     welcome.put("worldDayMs", WorldClock.DAY);
     welcome.put("clockVersion", 1);
@@ -279,6 +282,21 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
                 bell ->
                     broadcastToChannel(
                         bell.channel(), Map.of("t", "bell", "left", bell.openMs()), null));
+        return;
+      }
+      if ("lift".equals(type)) {
+        var previous = node.path("startedAt");
+        if (!previous.isIntegralNumber()) return;
+        var call = node.path("callTop");
+        if (!call.isMissingNode() && !call.isBoolean()) return;
+        lobby
+            .requestLift(id, previous.asLong(), call.isBoolean() ? call.asBoolean() : null, now())
+            .ifPresent(
+                reply -> {
+                  Map<String, Object> packet = Map.of("t", "lift", "lift", reply.trip());
+                  if (reply.changed()) broadcastToChannel(reply.channel(), packet, null);
+                  else offer(id, packet);
+                });
         return;
       }
       if ("ball".equals(type)) {

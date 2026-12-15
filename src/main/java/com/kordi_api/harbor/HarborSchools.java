@@ -3,6 +3,7 @@ package com.kordi_api.harbor;
 import com.kordi_api.world.HallFishingWater;
 import com.kordi_api.world.HallFishingWater.Point;
 import com.kordi_api.world.WorldClock;
+import com.kordi_api.world.WorldContract;
 import java.util.Map;
 
 /** Deterministic shadow positions and species, shared with the browser's fishing-water.ts. */
@@ -29,11 +30,13 @@ final class HarborSchools {
   static Shadow cell(int x, int z) {
     int seed = mix(x * 0x9e3779b1 ^ z * 0x85ebca77);
     if ((seed & 255) < 42) return null;
+    // The north spring cell keeps its identity, with room to turn before the stone rim.
+    double homeZ =
+        x == -20 && z == -14
+            ? WorldContract.RULES.spring().northHomeZ()
+            : z * 4 + 2 + offset(seed, 16);
     return new Shadow(
-        x,
-        z,
-        new Point(x * 4 + 2 + offset(seed, 8), z * 4 + 2 + offset(seed, 16)),
-        ((seed >>> 24) & 31) * Math.PI / 16);
+        x, z, new Point(x * 4 + 2 + offset(seed, 8), homeZ), ((seed >>> 24) & 31) * Math.PI / 16);
   }
 
   static Shadow find(String site, Point target, boolean bait, Map<String, Long> shy, long now) {

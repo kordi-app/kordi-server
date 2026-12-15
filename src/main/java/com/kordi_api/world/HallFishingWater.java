@@ -88,7 +88,8 @@ public final class HallFishingWater {
 
   // Paired with summit-water.ts. Keep the pond's school separate from the creek.
   private static boolean spring(Point p) {
-    double dx = (p.x + 76.8) / 3.95, dz = (p.z + 51.5) / 3.65;
+    var pond = WorldContract.RULES.spring();
+    double dx = (p.x - pond.x()) / pond.swimRx(), dz = (p.z - pond.z()) / pond.swimRz();
     return dx * dx + dz * dz <= 1;
   }
 

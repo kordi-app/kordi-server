@@ -181,6 +181,8 @@ public class WorldLobby {
   private final Map<String, Journey> journeys = new ConcurrentHashMap<>();
   private final Map<ChannelKey, Map<Integer, Ball>> balls = new ConcurrentHashMap<>();
   private final Map<String, Long> lastBallAt = new ConcurrentHashMap<>();
+  // Like balls, a trip outlives the departure of the last player in the channel.
+  private final Map<ChannelKey, LiftTrip> lifts = new ConcurrentHashMap<>();
   private final Map<ChannelKey, Sky> skies = new ConcurrentHashMap<>();
   private final Map<String, ChannelKey> channelOf = new ConcurrentHashMap<>();
   private final HarborLocations.CourierSessions courierSessions =
@@ -262,10 +264,13 @@ public class WorldLobby {
     }
     double y = move.y() == null ? 0 : move.y();
     String emote = move.e() != null && EMOTES.contains(move.e()) ? move.e() : null;
+    Long ride = activeRide(channelNo, move, y, nowMillis);
     // computeIfPresent: a player who left (another thread) mid-move must not be put back as a ghost
     WorldPlayer updated =
         channel.players.computeIfPresent(
-            id, (key, current) -> current.moved(move.x(), y, move.z(), move.h(), move.m(), emote));
+            id,
+            (key, current) ->
+                current.moved(move.x(), y, move.z(), move.h(), move.m(), emote, ride));
     if (updated == null) {
       return false;
     }
@@ -523,6 +528,71 @@ public class WorldLobby {
     }
     lastBallAt.put(rateKey, nowMillis);
     return Optional.of(channelNo);
+  }
+
+  /** The initial car is parked at the summit. Only the server chooses the next stop. */
+  public record LiftTrip(long startedAt, boolean toTop, long nextAt) {
+    private static final LiftTrip INITIAL = new LiftTrip(0, true, 0);
+
+    // With two stops only the opposite call can be pending. All clients can
+    // resolve the turn from this timestamp, even if the channel empties.
+    LiftTrip at(long now) {
+      return nextAt > 0 && now >= nextAt ? new LiftTrip(nextAt, !toTop, 0) : this;
+    }
+  }
+
+  public record LiftReply(ChannelKey channel, LiftTrip trip, boolean changed) {}
+
+  LiftTrip liftIn(ChannelKey channel) {
+    return lifts.getOrDefault(channel, LiftTrip.INITIAL);
+  }
+
+  // Remote avatars use this trip id to stay on the moving deck between position reports.
+  // It never changes the coordinates used by the server or commands the car.
+  private Long activeRide(ChannelKey key, WorldMove move, double y, long now) {
+    if (move.ride() == null) return null;
+    var trip = liftIn(key).at(now);
+    if (trip.startedAt() == 0 || move.ride() != trip.startedAt()) return null;
+    var rules = WorldContract.RULES.lift();
+    double t = (now - trip.startedAt()) / (double) rules.durationMs();
+    if (t < 0 || t > 1 || Math.hypot(move.x() - rules.x(), move.z() - rules.z()) > 1.7) return null;
+    double deck = rules.low() + (rules.high() - rules.low()) * (trip.toTop() ? t : 1 - t);
+    return Math.abs(y - deck) < 1.5 ? trip.startedAt() : null;
+  }
+
+  synchronized Optional<LiftReply> requestLift(
+      String id, long expectedStart, Boolean callTop, long now) {
+    var key = channelOf.get(id);
+    var channel = key == null || !DEFAULT_REGION.equals(key.region()) ? null : channels.get(key);
+    var player = channel == null ? null : channel.players.get(id);
+    if (player == null) return Optional.empty();
+
+    var rules = WorldContract.RULES.lift();
+    var trip = liftIn(key).at(now);
+    long arrival = trip.startedAt() + rules.durationMs();
+    boolean parked = trip.startedAt() == 0 || now >= arrival;
+    // Boarding requests refer to a specific parked car. A call instead refers
+    // to a physical floor, so simultaneous presses survive an intervening departure.
+    boolean boarding = callTop == null;
+    boolean top = boarding ? trip.toTop() : callTop;
+    double z = !boarding && top ? rules.upperPadZ() : rules.z();
+    boolean present =
+        Math.abs(player.y() - (top ? rules.high() : rules.low())) < 0.24
+            && Math.hypot(player.x() - rules.x(), player.z() - z) <= rules.reach() + 0.45;
+    boolean accepted =
+        present
+            && trip.nextAt() == 0
+            && (boarding ? parked && expectedStart == trip.startedAt() : top != trip.toTop());
+    if (accepted) {
+      long ready = arrival + rules.dwellMs();
+      if (!boarding && trip.startedAt() != 0 && now < ready) {
+        trip = new LiftTrip(trip.startedAt(), trip.toTop(), ready);
+      } else {
+        trip = new LiftTrip(now, !trip.toTop(), 0);
+      }
+      lifts.put(key, trip);
+    }
+    return Optional.of(new LiftReply(key, trip, accepted));
   }
 
   private static String ballRateKey(String id, int ball) {
