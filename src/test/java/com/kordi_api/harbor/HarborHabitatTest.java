@@ -71,6 +71,7 @@ class HarborHabitatTest {
   void eachSpeciesCanBeReeledOnceAndMeasuredOnTheServer() {
     var found = new java.util.HashSet<String>();
     checkPier("stream", new Point(49, 0), 27, found);
+    checkPier("stream", new Point(-76.8, -46.25), 1, found);
     checkPier("front", new Point(-2.5, 50.3), 27, found);
     checkPier("north", new Point(16, -79.2), 27, found);
     assertThat(found)

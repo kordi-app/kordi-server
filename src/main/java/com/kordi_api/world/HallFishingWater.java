@@ -86,8 +86,22 @@ public final class HallFishingWater {
     return false;
   }
 
+  // Paired with summit-water.ts. Keep the pond's school separate from the creek.
+  private static boolean spring(Point p) {
+    double dx = (p.x + 76.8) / 3.95, dz = (p.z + 51.5) / 3.65;
+    return dx * dx + dz * dz <= 1;
+  }
+
+  private static boolean atSpring(WorldPlayer p) {
+    return Math.abs(p.y() - 15.25) < .31
+        && Math.abs(p.x() + 76.8) <= 3.9
+        && p.z() >= -48.32
+        && p.z() <= -44.9;
+  }
+
   public static String schoolHabitat(String site, Point p) {
     if ("stream".equals(site)) {
+      if (spring(p)) return "spring";
       for (var rock : CREEK_ROCKS)
         if (Math.hypot(p.x - rock[0], p.z - rock[1]) <= rock[2] + 2) return "rocks";
       return null;
@@ -111,6 +125,7 @@ public final class HallFishingWater {
     if (p == null || !p.finite()) return false;
     if (!"stream".equals(site))
       return shoreDistance(p.x, p.z) >= Math.max(.55, minShore) && !deck(p.x, p.z) && !onReef(p, 0);
+    if (spring(p)) return true;
     if (Math.abs(p.z) < 2.15 || Math.abs(p.z) > 19) return false;
     var bank = section(p.z);
     if (Math.abs(p.x - bank.x) > bank.half - .28) return false;
@@ -120,6 +135,7 @@ public final class HallFishingWater {
   }
 
   static boolean nearCreek(WorldPlayer p) {
+    if (atSpring(p)) return true;
     if (p.y() < -.24 || p.y() > .84 || Math.abs(p.z()) > 14.35) return false;
     var bank = section(p.z());
     double cross = Math.abs(p.x() - bank.x);
@@ -136,7 +152,8 @@ public final class HallFishingWater {
     // The wire position is rounded and can be one 10 Hz movement packet behind.
     double reach = Math.hypot(point.x - p.x(), point.z - p.z());
     if (reach < .65 || reach > 9.55) return false;
-    if ("stream".equals(site)) return nearCreek(p) && water(site, point);
+    if ("stream".equals(site))
+      return nearCreek(p) && atSpring(p) == spring(point) && water(site, point);
     if (!nearSea(p, site)) return false;
     double shore = shoreDistance(p.x(), p.z());
     double beyond = shoreDistance(point.x, point.z);

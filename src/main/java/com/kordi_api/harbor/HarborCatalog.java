@@ -119,8 +119,13 @@ public final class HarborCatalog {
           new Fish("shiner"),
           new Fish("trout"),
           new Fish("crayfish"));
+  private static final Fish BELL_TROUT = new Fish("bellTrout");
+  private static final List<Fish> SPRING =
+      List.of(new Fish("trout"), new Fish("lenok"), BELL_TROUT);
   private static final List<Fish> SPECIES =
-      java.util.stream.Stream.of(NORTH, FRONT, STREAM).flatMap(List::stream).toList();
+      java.util.stream.Stream.of(NORTH, FRONT, STREAM, List.of(BELL_TROUT))
+          .flatMap(List::stream)
+          .toList();
   private static final Set<String> DAY =
       Set.of(
           "stripedShiner",
@@ -252,10 +257,9 @@ public final class HarborCatalog {
     var date = Instant.ofEpochMilli(at).atOffset(ZoneOffset.ofHours(9));
     boolean day = com.kordi_api.world.WorldClock.daylight(at);
     boolean cool = date.getMonthValue() >= 10 || date.getMonthValue() <= 3;
+    var pool = "stream".equals(site) && "spring".equals(habitat) ? SPRING : table(site);
     var available =
-        table(site).stream()
-            .filter(f -> day ? !NIGHT.contains(f.id) : !DAY.contains(f.id))
-            .toList();
+        pool.stream().filter(f -> day ? !NIGHT.contains(f.id) : !DAY.contains(f.id)).toList();
     return draw(
         available,
         roll,
