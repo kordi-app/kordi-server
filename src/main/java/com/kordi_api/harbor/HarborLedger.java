@@ -163,7 +163,8 @@ public class HarborLedger {
     shy.values().removeIf(until -> until <= now);
     if (line == null || line.shadow() == null) return;
     String key = line.shadow();
-    if (now < line.end() + HarborSchools.COOLDOWN) shy.put(key, now + HarborSchools.COOLDOWN);
+    long cooldown = HarborSchools.cooldown(line.site(), line.target());
+    if (now < line.end() + cooldown) shy.put(key, now + cooldown);
     replacements
         .entrySet()
         .removeIf(e -> e.getValue().hour() != HarborSchools.schoolHour(e.getKey(), now));

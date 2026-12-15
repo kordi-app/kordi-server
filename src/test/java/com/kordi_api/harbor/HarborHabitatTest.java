@@ -241,7 +241,7 @@ class HarborHabitatTest {
         .isEqualTo(HarborSchools.species("stream", line.shadow(), at).id());
     var reel = new HarborLedger.Action("reel", "stream", LINE, null, null);
     assertThat(ledger.apply(reel, line.bite(), random).fish()).isEqualTo(line.encounter().fish());
-    assertThat(ledger.shy).containsEntry(line.shadow(), line.bite() + HarborSchools.COOLDOWN);
+    assertThat(ledger.shy).containsEntry(line.shadow(), line.bite() + 36_000);
     assertThat(ledger.apply(reel, line.bite(), random).type()).isEqualTo("stale");
   }
 
@@ -277,6 +277,38 @@ class HarborHabitatTest {
   }
 
   @Test
+  void onlyCreekResidentsReturnAfter36Seconds() {
+    assertThat(HarborSchools.cooldown("stream", new Point(49, 5))).isEqualTo(36_000);
+    assertThat(HarborSchools.cooldown("stream", new Point(-76.8, -51.5))).isEqualTo(48_000);
+    assertThat(HarborSchools.cooldown("front", new Point(-2, 58))).isEqualTo(48_000);
+    assertThat(HarborSchools.cooldown("north", new Point(16, -85))).isEqualTo(48_000);
+  }
+
+  @Test
+  void preferredFoodTurnsTheSameTheftRollIntoAPlayableBite() {
+    long at = 1797991986925L;
+    var point = new Point(49.63, 6.17);
+    var lowRoll =
+        new Random(0) {
+          @Override
+          public double nextDouble() {
+            return .01;
+          }
+        };
+    var basic =
+        FishingEncounters.cast(
+            LINE, "stream", point, at, "basic", false, java.util.Map.of(), 0, false, lowRoll);
+    assertThat(basic.encounter().outcome()).isEqualTo("stolen");
+    assertThat(basic.encounter().fish()).isEqualTo("minnow");
+    var matched =
+        FishingEncounters.cast(
+            LINE, "stream", point, at, "insect", false, java.util.Map.of(), 0, false, lowRoll);
+    assertThat(matched.shadow()).isEqualTo(basic.shadow());
+    assertThat(matched.encounter().outcome()).isEqualTo("bite");
+    assertThat(matched.end()).isGreaterThan(matched.bite());
+  }
+
+  @Test
   void theMerchantCreditsEachSpecialAtItsPostedPrice() {
     var prices =
         java.util.Map.of(
@@ -306,18 +338,19 @@ class HarborHabitatTest {
   }
 
   @Test
-  void observingAWhaleYieldsOneRecordAndKeepsItsTradeValue() {
+  void reelingInAWhaleSharkPutsItInTheBasketUntilSold() {
     long at = 1796781600000L;
     var target = ahead("front", 2, 17, at);
     var cast = new HarborLedger.Action("cast", "front", LINE, null, null, target, true, false);
     var ledger = new HarborLedger();
     ledger.apply(new HarborLedger.Action("equipFood", null, null, "plankton", null), at, ordinary);
     ledger.apply(cast, at, ordinary);
-    assertThat(ledger.cast.encounter().outcome()).isEqualTo("observe");
+    assertThat(ledger.cast.encounter().outcome()).isEqualTo("bite");
     assertThat(ledger.cast.encounter().food()).isEqualTo("plankton");
     assertThat(ledger.cast.end() - ledger.cast.bite()).isBetween(1400L, 2100L);
     var reel = new HarborLedger.Action("reel", "front", LINE, null, null);
     assertThat(ledger.apply(reel, ledger.cast.end(), random).fish()).isEqualTo("whaleShark");
+    assertThat(ledger.basket).containsEntry("whaleShark", 1);
     assertThat(
             ledger
                 .apply(new HarborLedger.Action("sell", null, null, null, null), at + 5000, ordinary)

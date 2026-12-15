@@ -360,12 +360,11 @@ final class FishingEncounters {
               bait,
               0));
     Species winner = CATALOG.species.get(best.fish);
-    String style = winner.behavior;
-    Rule rule = CATALOG.behaviors.get(style);
+    Rule rule = CATALOG.behaviors.get(winner.behavior);
     int arrival = best.notice + best.travel;
     int pause = sample(rule.pauseMin, rule.pauseMax, rng);
     long bite = at + arrival + pause;
-    boolean stolen = streak < 2 && rng.nextDouble() < rule.steal;
+    boolean stolen = streak < 2 && rng.nextDouble() < rule.steal && !winner.food.equals(food);
     int count =
         Math.min(
             Math.max(1, pause / 220),
@@ -378,7 +377,7 @@ final class FishingEncounters {
               Math.round(
                   pause / 2.0
                       + ((count - 1) / 2.0 - i) * Math.max(220, (double) pause / (count + 1)));
-    String outcome = stolen ? "stolen" : style.equals("observe") ? "observe" : "bite";
+    String outcome = stolen ? "stolen" : "bite";
     var encounter =
         new Encounter(
             CATALOG.version,

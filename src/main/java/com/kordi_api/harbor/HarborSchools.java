@@ -12,6 +12,11 @@ final class HarborSchools {
 
   static final long COOLDOWN = 48_000;
 
+  static long cooldown(String site, Point target) {
+    if (!"stream".equals(site) || target == null) return COOLDOWN;
+    return "spring".equals(HallFishingWater.schoolHabitat(site, target)) ? COOLDOWN : 36_000;
+  }
+
   record Shadow(int x, int z, Point point, double facing) {
     String key() {
       return x + ":" + z;
