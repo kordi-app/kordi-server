@@ -23,6 +23,7 @@ public record WorldContract(
     Bounds bounds,
     Movement movement,
     Lift lift,
+    Citadel citadel,
     Spring spring,
     Balls balls,
     CourseRules course,
@@ -140,6 +141,8 @@ public record WorldContract(
       return closest;
     }
   }
+
+  public record Citadel(Bounds bounds, Island entry, Lift lift, Map<String, Island> switches) {}
 
   public record Spring(double x, double z, double swimRx, double swimRz, double northHomeZ) {}
 

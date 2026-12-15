@@ -168,7 +168,11 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
     rawSession.getAttributes().put(CLIENT_IP, ip);
     rawSession.getAttributes().put(CONNECTED_AT, now());
     rawSession.getAttributes().put(PROTOCOL, protocolOf(queryParam(rawSession, "v")));
-    var seat = lobby.join(queryParam(rawSession, "region"), queryParam(rawSession, "name"));
+    var seat =
+        lobby.join(
+            queryParam(rawSession, "region"),
+            queryParam(rawSession, "name"),
+            queryParam(rawSession, "channel"));
     if (seat.isEmpty()) {
       // 전체 정원 초과: 클라이언트는 이 코드로 혼자 모드 전환
       disconnect(rawSession, CloseStatus.SERVICE_OVERLOAD.withReason("full"));
@@ -200,7 +204,9 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
     welcome.put("guestVisits", true);
     welcome.put("guestActivity", true);
     welcome.put("fishFx", true);
-    if (WorldLobby.DEFAULT_REGION.equals(channel.region())) {
+    if (WorldLobby.CITADEL.equals(channel.region())) welcome.put("ways", lobby.openWays(channel));
+    if (WorldLobby.DEFAULT_REGION.equals(channel.region())
+        || WorldLobby.CITADEL.equals(channel.region())) {
       welcome.put("lift", lobby.liftIn(channel).at(now()));
     }
     welcome.put("serverTime", now());
@@ -282,6 +288,14 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
                 bell ->
                     broadcastToChannel(
                         bell.channel(), Map.of("t", "bell", "left", bell.openMs()), null));
+        return;
+      }
+      if ("openWay".equals(type)) {
+        var way = node.path("way").asString("");
+        lobby
+            .openWay(id, way)
+            .ifPresent(
+                channel -> broadcastToChannel(channel, Map.of("t", "openWay", "way", way), null));
         return;
       }
       if ("lift".equals(type)) {

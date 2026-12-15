@@ -33,6 +33,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class WorldLobby {
 
+  static final String CITADEL = "citadel";
   static final int CHANNEL_CAPACITY = 30;
   static final int MAX_TOTAL = 1_000;
   static final int MAX_NAME_LENGTH = 12;
@@ -192,12 +193,23 @@ public class WorldLobby {
   private final AtomicLong sequence = new AtomicLong();
 
   /** 입장. 전체 정원이 찼으면 empty. */
-  public synchronized Optional<Seat> join(String rawRegion, String rawName) {
+  public Optional<Seat> join(String rawRegion, String rawName) {
+    return join(rawRegion, rawName, null);
+  }
+
+  synchronized Optional<Seat> join(String rawRegion, String rawName, String preferred) {
     if (channelOf.size() >= MAX_TOTAL) {
       return Optional.empty();
     }
     String region = normalizeRegion(rawRegion);
     int number = 1;
+    if ((CITADEL.equals(region) || DEFAULT_REGION.equals(region))
+        && preferred != null
+        && preferred.matches("[1-9][0-9]?")) {
+      int requested = Integer.parseInt(preferred);
+      if (requested <= (MAX_TOTAL + CHANNEL_CAPACITY - 1) / CHANNEL_CAPACITY
+          && !isFull(new ChannelKey(region, requested))) number = requested;
+    }
     while (isFull(new ChannelKey(region, number))) {
       number++;
     }
@@ -206,6 +218,15 @@ public class WorldLobby {
 
     String id = Long.toString(sequence.incrementAndGet(), 36);
     WorldPlayer player = new WorldPlayer(id, sanitizeName(rawName), 0, 0, 3.6, 0, null, null, null);
+    if (CITADEL.equals(region)) {
+      Long empty = citadelEmpty.remove(channelNo);
+      if (empty != null && System.currentTimeMillis() - empty >= 1_800_000L) {
+        opened.remove(channelNo);
+        lifts.remove(channelNo);
+      }
+      var spawn = WorldContract.RULES.citadel().entry();
+      player = player.moved(spawn.x(), spawn.y(), spawn.z(), 0, null, null);
+    }
     channel.players.put(id, player);
     channel.recipients = List.copyOf(channel.players.keySet());
     channelOf.put(id, channelNo);
@@ -251,7 +272,7 @@ public class WorldLobby {
   /** 이동 반영. 유효하지 않거나 너무 잦은 메시지면 false (무시). */
   public boolean move(String id, WorldMove move, long nowMillis) {
     ChannelKey channelNo = channelOf.get(id);
-    if (channelNo == null || !isValid(move)) {
+    if (channelNo == null || !isValid(move, channelNo)) {
       return false;
     }
     Long last = lastMoveAt.get(id);
@@ -530,6 +551,32 @@ public class WorldLobby {
     return Optional.of(channelNo);
   }
 
+  private final Map<ChannelKey, Set<String>> opened = new ConcurrentHashMap<>();
+  private final Map<ChannelKey, Long> citadelEmpty = new ConcurrentHashMap<>();
+
+  Set<String> openWays(ChannelKey key) {
+    return Set.copyOf(opened.getOrDefault(key, Set.of()));
+  }
+
+  synchronized Optional<ChannelKey> openWay(String id, String way) {
+    var key = channelOf.get(id);
+    var pad = WorldContract.RULES.citadel().switches().get(way);
+    if (pad == null || key == null || !CITADEL.equals(key.region())) return Optional.empty();
+    var player = channels.get(key).players.get(id);
+    if (player == null
+        || Math.abs(player.y() - pad.y()) > .38
+        || Math.hypot(player.x() - pad.x(), player.z() - pad.z()) > 1.6) return Optional.empty();
+    return opened.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet()).add(way)
+        ? Optional.of(key)
+        : Optional.empty();
+  }
+
+  private WorldContract.Lift liftRules(ChannelKey key) {
+    return CITADEL.equals(key.region())
+        ? WorldContract.RULES.citadel().lift()
+        : WorldContract.RULES.lift();
+  }
+
   /** The initial car is parked at the summit. Only the server chooses the next stop. */
   public record LiftTrip(long startedAt, boolean toTop, long nextAt) {
     private static final LiftTrip INITIAL = new LiftTrip(0, true, 0);
@@ -553,7 +600,7 @@ public class WorldLobby {
     if (move.ride() == null) return null;
     var trip = liftIn(key).at(now);
     if (trip.startedAt() == 0 || move.ride() != trip.startedAt()) return null;
-    var rules = WorldContract.RULES.lift();
+    var rules = liftRules(key);
     double t = (now - trip.startedAt()) / (double) rules.durationMs();
     if (t < 0 || t > 1 || Math.hypot(move.x() - rules.x(), move.z() - rules.z()) > 1.7) return null;
     double deck = rules.low() + (rules.high() - rules.low()) * (trip.toTop() ? t : 1 - t);
@@ -563,11 +610,15 @@ public class WorldLobby {
   synchronized Optional<LiftReply> requestLift(
       String id, long expectedStart, Boolean callTop, long now) {
     var key = channelOf.get(id);
-    var channel = key == null || !DEFAULT_REGION.equals(key.region()) ? null : channels.get(key);
+    if (key == null
+        || !(DEFAULT_REGION.equals(key.region())
+            || (CITADEL.equals(key.region()) && openWays(key).contains("lift"))))
+      return Optional.empty();
+    var channel = channels.get(key);
     var player = channel == null ? null : channel.players.get(id);
     if (player == null) return Optional.empty();
 
-    var rules = WorldContract.RULES.lift();
+    var rules = liftRules(key);
     var trip = liftIn(key).at(now);
     long arrival = trip.startedAt() + rules.durationMs();
     boolean parked = trip.startedAt() == 0 || now >= arrival;
@@ -647,6 +698,8 @@ public class WorldLobby {
       channel.dirty.remove(id);
       if (channel.players.isEmpty()) {
         channels.remove(channelNo);
+        if (CITADEL.equals(channelNo.region()))
+          citadelEmpty.put(channelNo, System.currentTimeMillis());
       }
     }
     return Optional.of(channelNo);
@@ -766,17 +819,22 @@ public class WorldLobby {
             <= MAX_BALL_SPEED;
   }
 
-  private static boolean isValid(WorldMove move) {
+  private static boolean isValid(WorldMove move, ChannelKey channel) {
+    var bounds =
+        CITADEL.equals(channel.region())
+            ? WorldContract.RULES.citadel().bounds()
+            : WorldContract.RULES.bounds();
     if (move == null || move.x() == null || move.z() == null || move.h() == null) {
       return false;
     }
     if (!Double.isFinite(move.x()) || !Double.isFinite(move.z()) || !Double.isFinite(move.h())) {
       return false;
     }
-    if (Math.abs(move.x()) > MAX_ABS_X || Math.abs(move.z()) > MAX_ABS_Z) {
+    if (Math.abs(move.x()) > bounds.maxAbsX() || Math.abs(move.z()) > bounds.maxAbsZ()) {
       return false;
     }
-    if (move.y() != null && (!Double.isFinite(move.y()) || move.y() < 0 || move.y() > MAX_Y)) {
+    if (move.y() != null
+        && (!Double.isFinite(move.y()) || move.y() < 0 || move.y() > bounds.maxY())) {
       return false;
     }
     return move.m() == null || (move.m() >= MIN_MIDI && move.m() <= MAX_MIDI);

@@ -8,6 +8,45 @@ import org.junit.jupiter.api.Test;
 class WorldLobbyTest {
 
   @Test
+  void citadelKeepsHeightDoorsAndFreightLocalToOneChannel() {
+    var lobby = new WorldLobby();
+    var first = lobby.join("citadel", "first", "2").orElseThrow();
+    var id = first.player().id();
+    var home = lobby.join("hall", "other").orElseThrow();
+    var other = lobby.join("citadel", "separate").orElseThrow();
+    var key = first.channel();
+    assertThat(key.number()).isEqualTo(2);
+    assertThat(first.player().y()).isEqualTo(12);
+    var peak = new WorldMove(50., 61., -46., 0., null, null);
+    assertThat(lobby.move(id, peak, 1000)).isTrue();
+    assertThat(lobby.move(home.player().id(), peak, 1000)).isFalse();
+    assertThat(lobby.move(id, new WorldMove(50., 65., -46., 0., null, null), 1200)).isFalse();
+    assertThat(lobby.openWay(id, "gate")).isEmpty();
+    assertThat(lobby.openWay(id, "anything")).isEmpty();
+    var keep = WorldContract.RULES.citadel();
+    var car = keep.lift();
+    var board = new WorldMove(car.x(), car.high(), car.z(), 0., null, null);
+    lobby.move(id, board, 1500);
+    assertThat(lobby.requestLift(id, 0, null, 1600)).isEmpty();
+    long now = 2000;
+    for (var e : keep.switches().entrySet()) {
+      var p = e.getValue();
+      lobby.move(id, new WorldMove(p.x(), p.y(), p.z(), 0., null, null), now += 200);
+      assertThat(lobby.openWay(id, e.getKey())).contains(key);
+      assertThat(lobby.openWay(id, e.getKey())).isEmpty();
+    }
+    assertThat(lobby.openWays(other.channel())).isEmpty();
+    assertThat(lobby.openWays(home.channel())).isEmpty();
+    lobby.move(id, board, 4000);
+    assertThat(lobby.requestLift(id, 0, null, 4100).orElseThrow().changed()).isTrue();
+    lobby.leave(id);
+    var rejoined = lobby.join("citadel", "return", "2").orElseThrow();
+    assertThat(lobby.openWays(rejoined.channel())).isEqualTo(keep.switches().keySet());
+    assertThat(lobby.liftIn(rejoined.channel()).startedAt()).isEqualTo(4100);
+    assertThat(lobby.liftIn(other.channel()).startedAt()).isZero();
+  }
+
+  @Test
   void liftOnlyDepartsFromItsCurrentStopOncePerTrip() {
     var lobby = new WorldLobby();
     var a = lobby.join("hall", "a").orElseThrow().player().id();
