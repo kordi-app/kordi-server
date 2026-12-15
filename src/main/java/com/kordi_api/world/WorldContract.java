@@ -142,7 +142,22 @@ public record WorldContract(
     }
   }
 
-  public record Citadel(Bounds bounds, Island entry, Lift lift, Map<String, Island> switches) {}
+  public record Citadel(Bounds bounds, Island entry, Freight lift) {}
+
+  public interface LiftPath {
+    double x();
+
+    double z();
+
+    double low();
+
+    double high();
+
+    long durationMs();
+  }
+
+  public record Freight(double x, double z, double low, double high, long durationMs, long dwellMs)
+      implements LiftPath {}
 
   public record Spring(double x, double z, double swimRx, double swimRz, double northHomeZ) {}
 
@@ -154,7 +169,8 @@ public record WorldContract(
       long durationMs,
       long dwellMs,
       double reach,
-      double upperPadZ) {}
+      double upperPadZ)
+      implements LiftPath {}
 
   public record Altar(double x, double z, double reach, double minY) {}
 

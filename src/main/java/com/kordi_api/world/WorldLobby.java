@@ -219,11 +219,6 @@ public class WorldLobby {
     String id = Long.toString(sequence.incrementAndGet(), 36);
     WorldPlayer player = new WorldPlayer(id, sanitizeName(rawName), 0, 0, 3.6, 0, null, null, null);
     if (CITADEL.equals(region)) {
-      Long empty = citadelEmpty.remove(channelNo);
-      if (empty != null && System.currentTimeMillis() - empty >= 1_800_000L) {
-        opened.remove(channelNo);
-        lifts.remove(channelNo);
-      }
       var spawn = WorldContract.RULES.citadel().entry();
       player = player.moved(spawn.x(), spawn.y(), spawn.z(), 0, null, null);
     }
@@ -551,30 +546,13 @@ public class WorldLobby {
     return Optional.of(channelNo);
   }
 
-  private final Map<ChannelKey, Set<String>> opened = new ConcurrentHashMap<>();
-  private final Map<ChannelKey, Long> citadelEmpty = new ConcurrentHashMap<>();
-
-  Set<String> openWays(ChannelKey key) {
-    return Set.copyOf(opened.getOrDefault(key, Set.of()));
-  }
-
-  synchronized Optional<ChannelKey> openWay(String id, String way) {
-    var key = channelOf.get(id);
-    var pad = WorldContract.RULES.citadel().switches().get(way);
-    if (pad == null || key == null || !CITADEL.equals(key.region())) return Optional.empty();
-    var player = channels.get(key).players.get(id);
-    if (player == null
-        || Math.abs(player.y() - pad.y()) > .38
-        || Math.hypot(player.x() - pad.x(), player.z() - pad.z()) > 1.6) return Optional.empty();
-    return opened.computeIfAbsent(key, k -> ConcurrentHashMap.newKeySet()).add(way)
-        ? Optional.of(key)
-        : Optional.empty();
-  }
-
-  private WorldContract.Lift liftRules(ChannelKey key) {
-    return CITADEL.equals(key.region())
-        ? WorldContract.RULES.citadel().lift()
-        : WorldContract.RULES.lift();
+  // The freight lift runs on world time even when no one is in the keep.
+  LiftTrip liftAt(ChannelKey key, long now) {
+    if (!CITADEL.equals(key.region())) return liftIn(key).at(now);
+    var car = WorldContract.RULES.citadel().lift();
+    long leg = car.durationMs() + car.dwellMs();
+    long index = Math.floorDiv(now, leg);
+    return new LiftTrip(index * leg, index % 2 == 0, 0);
   }
 
   /** The initial car is parked at the summit. Only the server chooses the next stop. */
@@ -598,9 +576,13 @@ public class WorldLobby {
   // It never changes the coordinates used by the server or commands the car.
   private Long activeRide(ChannelKey key, WorldMove move, double y, long now) {
     if (move.ride() == null) return null;
-    var trip = liftIn(key).at(now);
+    if (!DEFAULT_REGION.equals(key.region()) && !CITADEL.equals(key.region())) return null;
+    var trip = liftAt(key, now);
     if (trip.startedAt() == 0 || move.ride() != trip.startedAt()) return null;
-    var rules = liftRules(key);
+    WorldContract.LiftPath rules =
+        CITADEL.equals(key.region())
+            ? WorldContract.RULES.citadel().lift()
+            : WorldContract.RULES.lift();
     double t = (now - trip.startedAt()) / (double) rules.durationMs();
     if (t < 0 || t > 1 || Math.hypot(move.x() - rules.x(), move.z() - rules.z()) > 1.7) return null;
     double deck = rules.low() + (rules.high() - rules.low()) * (trip.toTop() ? t : 1 - t);
@@ -610,15 +592,12 @@ public class WorldLobby {
   synchronized Optional<LiftReply> requestLift(
       String id, long expectedStart, Boolean callTop, long now) {
     var key = channelOf.get(id);
-    if (key == null
-        || !(DEFAULT_REGION.equals(key.region())
-            || (CITADEL.equals(key.region()) && openWays(key).contains("lift"))))
-      return Optional.empty();
+    if (key == null || !DEFAULT_REGION.equals(key.region())) return Optional.empty();
     var channel = channels.get(key);
     var player = channel == null ? null : channel.players.get(id);
     if (player == null) return Optional.empty();
 
-    var rules = liftRules(key);
+    var rules = WorldContract.RULES.lift();
     var trip = liftIn(key).at(now);
     long arrival = trip.startedAt() + rules.durationMs();
     boolean parked = trip.startedAt() == 0 || now >= arrival;
@@ -698,8 +677,6 @@ public class WorldLobby {
       channel.dirty.remove(id);
       if (channel.players.isEmpty()) {
         channels.remove(channelNo);
-        if (CITADEL.equals(channelNo.region()))
-          citadelEmpty.put(channelNo, System.currentTimeMillis());
       }
     }
     return Optional.of(channelNo);

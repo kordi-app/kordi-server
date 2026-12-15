@@ -9,16 +9,7 @@
   "citadel": {
     "bounds": { "maxAbsX": 72, "maxAbsZ": 60, "maxY": 64 },
     "entry": { "x": 0, "y": 12, "z": 51 },
-    "lift": { "x": -19, "z": -39.35, "low": 12, "high": 52, "durationMs": 9000, "dwellMs": 1800, "reach": 1.1, "upperPadZ": -42.1 },
-    "switches": {
-      "gate": { "x": 0, "y": 12, "z": 30 },
-      "hatch": { "x": 36, "y": 6, "z": -6 },
-      "bridge": { "x": -36, "y": 22, "z": 10 },
-      "plank": { "x": 20, "y": 32, "z": -15 },
-      "lift": { "x": -19, "y": 52, "z": -44.5 },
-      "postern": { "x": -15, "y": 52, "z": -43 },
-      "ladder": { "x": -6, "y": 0, "z": 18 }
-    }
+    "lift": { "x": -19, "z": -39.35, "low": 12, "high": 52, "durationMs": 9000, "dwellMs": 3600 }
   },
   "spring": { "x": -76.8, "z": -51.5, "swimRx": 2.55, "swimRz": 2.25, "northHomeZ": -53.15 },
   "balls": { "regions": ["neon", "cathedral", "lounge"], "max": 2 },
