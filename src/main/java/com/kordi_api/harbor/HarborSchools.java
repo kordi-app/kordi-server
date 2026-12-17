@@ -192,21 +192,31 @@ final class HarborSchools {
     return entry != null && entry.hour() == schoolHour(home.x, home.z, at) ? entry.generation() : 0;
   }
 
+  // Mirror fishing-water.ts. The three pond homes and their replacements sample
+  // six evenly spaced points on the weighted table, rotated for each pair of generations.
+  private static double springRoll(Point home, int hourSeed, int generation) {
+    var pond = WorldContract.RULES.spring();
+    int slot = home.z() < pond.z() ? 0 : home.x() < pond.x() ? 1 : 2;
+    int hash = mix(hourSeed ^ (generation >>> 1) * 0x7f4a7c15);
+    double rotation = Integer.toUnsignedLong(hash) / 4294967296.0;
+    return (rotation + slot / 3.0 + (generation & 1) * .5) % 1;
+  }
+
   static HarborCatalog.Fish species(
       String site, int cellX, int cellZ, long school, int generation) {
     long hour = schoolHour(cellX, cellZ, school);
     int salt = "front".equals(site) ? 0x27d4eb2d : "north".equals(site) ? 0x165667b1 : 0x85ebca77;
-    int hash =
-        mix(
-            cellX * 0x632be5ab
-                ^ cellZ * 0x9e3779b1
-                ^ (int) hour * 0x94d049bb
-                ^ salt
-                ^ generation * 0x7f4a7c15);
+    int hourSeed = (int) hour * 0x94d049bb ^ salt;
     var home = cell(cellX, cellZ);
     String habitat = home == null ? null : HallFishingWater.schoolHabitat(site, home.point);
     long start = hour * 3_600_000L;
-    double roll = Integer.toUnsignedLong(hash) / 4294967296.0;
+    double roll;
+    if ("spring".equals(habitat)) {
+      roll = springRoll(home.point, hourSeed, generation);
+    } else {
+      int hash = mix(cellX * 0x632be5ab ^ cellZ * 0x9e3779b1 ^ hourSeed ^ generation * 0x7f4a7c15);
+      roll = Integer.toUnsignedLong(hash) / 4294967296.0;
+    }
     double shore =
         home == null ? 0 : HallFishingWater.shoreDistance(home.point.x(), home.point.z());
     var resident = HarborCatalog.seasonalAt(site, roll, start, habitat, shore);
