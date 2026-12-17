@@ -203,8 +203,8 @@ public final class HarborLocations {
                 && ("stream".equals(site)
                     ? HallFishingWater.nearCreek(player)
                     : HallFishingWater.nearSea(player, site));
-        case "levelUp" -> region.equals("yeoul") && near(player, -1.15, -4.85, 2.45);
-        case "buyPotion" -> region.equals("yeoul") && near(player, 3.4, -2.75, 2.45);
+        case "levelUp" -> region.equals("yeoul") && near(player, -5.6, -4.5, 2.45);
+        case "buyPotion" -> region.equals("yeoul") && near(player, 5.62, -4.13, 2.45);
         case "usePotion" -> region.equals("meadow");
         case "buyFashion" -> region.equals("hall") && near(player, -10, 16.8, 1.85);
         case "sell" -> region.equals("neon") && near(player, 21, 13.4, 1.8);

@@ -97,10 +97,15 @@ class HarborLocationsTest {
   void villageCountersAndMeadowPotionsRequireTheRightPlace() {
     String a = seat("yeoul");
     lobby.associateHarborMember(a, 1L);
-    stand(a, -1.15, 0, -3, 0);
+    stand(a, 0, 0, -5, 0);
+    assertThat(harbor.permits(1L, "levelUp", null)).isFalse();
+    assertThat(harbor.permits(1L, "buyPotion", null)).isFalse();
+    stand(a, 1, 0, -4.5, 0);
+    assertThat(harbor.permits(1L, "buyPotion", null)).isFalse();
+    stand(a, -4.05, 0, -3.28, 0);
     assertThat(harbor.permits(1L, "levelUp", null)).isTrue();
     assertThat(harbor.permits(1L, "buyPotion", null)).isFalse();
-    stand(a, 3.4, 0, -1.1, 0);
+    stand(a, 4, 0, -3, 0);
     assertThat(harbor.permits(1L, "buyPotion", null)).isTrue();
     assertThat(harbor.permits(1L, "levelUp", null)).isFalse();
     assertThat(harbor.permits(1L, "usePotion", null)).isFalse();
