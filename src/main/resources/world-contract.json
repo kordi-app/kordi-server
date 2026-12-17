@@ -1,11 +1,15 @@
 {
   "$comment": "Rules the piano world's server enforces and its client is built to. This exact file lives in both repos: server src/main/resources/world-contract.json and client src/widgets/piano-world/engine/world-contract.json. The client's CI fails when they differ; change both together.",
   "protocol": 3,
-  "regions": ["hall", "neon", "cathedral", "lounge", "clouds", "night", "ruins", "lagoon", "clockwork", "symphony", "whale", "cave", "musicbox", "salon", "citadel"],
+  "regions": ["hall", "neon", "cathedral", "lounge", "clouds", "night", "ruins", "lagoon", "clockwork", "symphony", "whale", "cave", "musicbox", "salon", "citadel", "yeoul"],
   "emotes": ["wave", "clap", "dance", "sit"],
   "bounds": { "maxAbsX": 110, "maxAbsZ": 85, "maxY": 40 },
   "movement": { "maxHorizontalSpeed": 6, "maxRiseSpeed": 12, "burstSeconds": 0.6, "slack": 0.3, "journeyBurstSeconds": 3, "respawnReach": 1.5, "arrivalReach": 3 },
   "lift": { "x": -70, "z": -43, "low": 0.18, "high": 15.25, "durationMs": 3600, "dwellMs": 1800, "reach": 1.1, "upperPadZ": -45.75 },
+  "yeoul": {
+    "bounds": { "maxAbsX": 20, "maxAbsZ": 23, "maxY": 12 },
+    "entry": { "x": 0, "y": 2, "z": 18 }
+  },
   "citadel": {
     "bounds": { "maxAbsX": 72, "maxAbsZ": 60, "maxY": 64 },
     "entry": { "x": 0, "y": 12, "z": 51 },

@@ -33,6 +33,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class WorldLobby {
 
+  static final String YEOUL = "yeoul";
   static final String CITADEL = "citadel";
   static final int CHANNEL_CAPACITY = 30;
   static final int MAX_TOTAL = 1_000;
@@ -203,7 +204,7 @@ public class WorldLobby {
     }
     String region = normalizeRegion(rawRegion);
     int number = 1;
-    if ((CITADEL.equals(region) || DEFAULT_REGION.equals(region))
+    if ((CITADEL.equals(region) || YEOUL.equals(region) || DEFAULT_REGION.equals(region))
         && preferred != null
         && preferred.matches("[1-9][0-9]?")) {
       int requested = Integer.parseInt(preferred);
@@ -218,8 +219,11 @@ public class WorldLobby {
 
     String id = Long.toString(sequence.incrementAndGet(), 36);
     WorldPlayer player = new WorldPlayer(id, sanitizeName(rawName), 0, 0, 3.6, 0, null, null, null);
-    if (CITADEL.equals(region)) {
-      var spawn = WorldContract.RULES.citadel().entry();
+    if (CITADEL.equals(region) || YEOUL.equals(region)) {
+      var spawn =
+          YEOUL.equals(region)
+              ? WorldContract.RULES.yeoul().entry()
+              : WorldContract.RULES.citadel().entry();
       player = player.moved(spawn.x(), spawn.y(), spawn.z(), 0, null, null);
     }
     channel.players.put(id, player);
@@ -798,9 +802,11 @@ public class WorldLobby {
 
   private static boolean isValid(WorldMove move, ChannelKey channel) {
     var bounds =
-        CITADEL.equals(channel.region())
-            ? WorldContract.RULES.citadel().bounds()
-            : WorldContract.RULES.bounds();
+        switch (channel.region()) {
+          case YEOUL -> WorldContract.RULES.yeoul().bounds();
+          case CITADEL -> WorldContract.RULES.citadel().bounds();
+          default -> WorldContract.RULES.bounds();
+        };
     if (move == null || move.x() == null || move.z() == null || move.h() == null) {
       return false;
     }

@@ -8,6 +8,19 @@ import org.junit.jupiter.api.Test;
 class WorldLobbyTest {
 
   @Test
+  void yeoulAdmitsGuestsInThePreferredChannelAtTheForestEntrance() {
+    var lobby = new WorldLobby();
+    var seat = lobby.join("yeoul", "guest", "2").orElseThrow();
+    assertThat(seat.channel().region()).isEqualTo("yeoul");
+    assertThat(seat.channel().number()).isEqualTo(2);
+    var player = seat.player();
+    assertThat(player.z()).isEqualTo(18);
+    assertThat(player.y()).isEqualTo(2);
+    assertThat(lobby.move(player.id(), new WorldMove(0., 0.5, 9., 0., null, null), 1000)).isTrue();
+    assertThat(lobby.move(player.id(), new WorldMove(0., 2., 24., 0., null, null), 1200)).isFalse();
+  }
+
+  @Test
   void citadelFreightFollowsWorldTimeWithoutSwitchesOrBoardingRequests() {
     var lobby = new WorldLobby();
     var first = lobby.join("citadel", "first", "2").orElseThrow();

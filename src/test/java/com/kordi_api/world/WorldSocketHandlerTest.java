@@ -686,6 +686,26 @@ class WorldSocketHandlerTest {
     assertThat(angler.count("fishFx")).isZero();
   }
 
+  @Test
+  void yeoulGuestsSeeEachOtherWithoutLeakingMovementToTheHall() throws Exception {
+    var hall = connect("1.1.1.1", "hall");
+    var guide = new FakeSession("2.2.2.2", "guide", WorldContract.RULES.protocol());
+    var guest = new FakeSession("3.3.3.3", "guest", WorldContract.RULES.protocol());
+    guide.region = "yeoul";
+    guest.region = "yeoul";
+    handler.afterConnectionEstablished(guide);
+    handler.afterConnectionEstablished(guest);
+
+    var welcome = guest.last("welcome");
+    assertThat(welcome.path("region").asString()).isEqualTo("yeoul");
+    assertThat(welcome.has("lift")).isFalse();
+    assertThat(guide.types()).contains("join");
+    lobby.move(idOf(guide), new WorldMove(0., 0.52, 9., 0., null, null), 1_000);
+    handler.flushMoves();
+    assertThat(guest.types()).contains("moves");
+    assertThat(hall.types()).doesNotContain("join", "moves");
+  }
+
   private FakeSession connectLounge(String ip, String name, Integer version) throws Exception {
     FakeSession session = new FakeSession(ip, name, version);
     session.region = "lounge";
