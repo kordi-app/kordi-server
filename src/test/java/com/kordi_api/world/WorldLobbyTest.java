@@ -22,6 +22,21 @@ class WorldLobbyTest {
   }
 
   @Test
+  void requestingTheSameMeadowChannelCannotJoinAnotherHunter() {
+    var lobby = new WorldLobby();
+    var a = lobby.join("meadow", "a", "2").orElseThrow();
+    var b = lobby.join("meadow", "b", "2").orElseThrow();
+    assertThat(a.channel()).isNotEqualTo(b.channel());
+    assertThat(lobby.playersIn(a.channel())).containsExactly(a.player());
+    assertThat(lobby.playersIn(b.channel())).containsExactly(b.player());
+    lobby.leave(a.player().id());
+    var c = lobby.join("meadow", "c", "2").orElseThrow();
+    assertThat(c.channel()).isEqualTo(a.channel());
+    assertThat(lobby.playersIn(c.channel())).containsExactly(c.player());
+    assertThat(lobby.playersIn(b.channel())).containsExactly(b.player());
+  }
+
+  @Test
   void yeoulAdmitsGuestsInThePreferredChannelAtTheForestEntrance() {
     var lobby = new WorldLobby();
     var seat = lobby.join("yeoul", "guest", "2").orElseThrow();

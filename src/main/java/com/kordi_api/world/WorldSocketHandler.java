@@ -211,7 +211,10 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
     // 줄을 먼저 등록해 둔다: welcome을 만드는 사이 들어온 다른 사람 소식도 잃지 않고 welcome 뒤에 간다
     sessions.put(me.id(), outbox);
 
-    var players = List.copyOf(lobby.playersIn(channel));
+    var players =
+        WorldLobby.MEADOW.equals(channel.region())
+            ? List.of(me)
+            : List.copyOf(lobby.playersIn(channel));
     var welcome =
         new HashMap<String, Object>(
             Map.of(
@@ -747,6 +750,8 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
   }
 
   private void broadcastToChannel(WorldLobby.ChannelKey channel, Object payload, String exceptId) {
+    // Never deliver a previous hunter's pending events to a reused private seat.
+    if (WorldLobby.MEADOW.equals(channel.region())) return;
     String json = jsonMapper.writeValueAsString(payload);
     for (String id : lobby.recipientsIn(channel)) {
       if (id.equals(exceptId)) {

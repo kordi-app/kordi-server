@@ -712,6 +712,43 @@ class WorldSocketHandlerTest {
     assertThat(lobby.totalPlayers()).isOne();
   }
 
+  private FakeSession enterRegion(String ip, String region, long userId) throws Exception {
+    var socket = new FakeSession(ip, "hunter", WorldContract.RULES.protocol());
+    socket.member = true;
+    socket.region = region;
+    handler.afterConnectionEstablished(socket);
+    authenticate(socket, userId);
+    return socket;
+  }
+
+  @Test
+  void twoMembersAtTheSameSpotAreAloneUntilTheyReturnToYeoul() throws Exception {
+    var first = enterRegion("1.1.1.1", "meadow", 91L);
+    var second = enterRegion("2.2.2.2", "meadow", 92L);
+    for (var hunter : List.of(first, second)) {
+      var players = hunter.last("welcome").path("players");
+      assertThat(players.size()).isOne();
+      assertThat(players.get(0).path("id").asString()).isEqualTo(idOf(hunter));
+      assertThat(lobby.move(idOf(hunter), new WorldMove(0., 1.66, 4., 0., null, null), 1000))
+          .isTrue();
+    }
+    handler.flushMoves();
+    handler.afterConnectionClosed(first, CloseStatus.NORMAL);
+    var reconnected = enterRegion("1.1.1.1", "meadow", 91L);
+    assertThat(reconnected.last("welcome").path("players").size()).isOne();
+    for (var hunter : List.of(first, second, reconnected))
+      assertThat(hunter.types()).doesNotContain("join", "leave", "moves", "look");
+    handler.afterConnectionClosed(second, CloseStatus.NORMAL);
+    handler.afterConnectionClosed(reconnected, CloseStatus.NORMAL);
+    var a = enterRegion("1.1.1.1", "yeoul", 91L);
+    var b = enterRegion("2.2.2.2", "yeoul", 92L);
+    assertThat(b.last("welcome").path("players").size()).isEqualTo(2);
+    assertThat(a.types()).contains("join");
+    lobby.move(idOf(a), new WorldMove(0., 0.52, 9., 0., null, null), 2000);
+    handler.flushMoves();
+    assertThat(b.types()).contains("moves");
+  }
+
   @Test
   void yeoulGuestsSeeEachOtherWithoutLeakingMovementToTheHall() throws Exception {
     var hall = connect("1.1.1.1", "hall");

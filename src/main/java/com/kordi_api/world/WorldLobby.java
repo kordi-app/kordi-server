@@ -19,8 +19,8 @@ import org.springframework.stereotype.Component;
  * <h2>많은 인원을 버티는 방식</h2>
  *
  * <ul>
- *   <li><b>채널 분할</b>: 한 채널 정원은 {@value #CHANNEL_CAPACITY}명. 서로 보이는 건 같은 채널뿐이라 한 사람이 받는 위치 정보가 인원수와
- *       무관하게 상한이 있다. 빈 자리가 있는 가장 낮은 번호 채널에 자동 배정한다.
+ *   <li><b>채널 분할</b>: 공유 채널 정원은 {@value #CHANNEL_CAPACITY}명, 바람꽃 초원은 1명. 서로 보이는 건 같은 채널뿐이라 한 사람이 받는
+ *       위치 정보가 인원수와 무관하게 상한이 있다. 빈 자리가 있는 가장 낮은 번호 채널에 자동 배정한다.
  *   <li><b>전체 상한</b>: {@value #MAX_TOTAL}명을 넘으면 입장 거절 → 클라이언트는 혼자 모드로 동작.
  *   <li><b>묶음 전송</b>: 이동은 즉시 중계하지 않고 dirty로 표시만 해두고, 핸들러가 주기적으로 채널별 변경분을 한 메시지로 보낸다.
  * </ul>
@@ -298,7 +298,7 @@ public class WorldLobby {
     if (updated == null) {
       return false;
     }
-    channel.dirty.add(id);
+    if (!MEADOW.equals(channelNo.region())) channel.dirty.add(id);
     // only while still seated: a leave racing this move must not leave an orphan entry
     channelOf.computeIfPresent(
         id,
@@ -760,7 +760,10 @@ public class WorldLobby {
 
   private boolean isFull(ChannelKey key) {
     Channel channel = channels.get(key);
-    return channel != null && channel.players.size() >= CHANNEL_CAPACITY;
+    // A meadow channel belongs to one authenticated hunter, even if a client
+    // explicitly asks to follow someone else's channel number.
+    int capacity = MEADOW.equals(key.region()) ? 1 : CHANNEL_CAPACITY;
+    return channel != null && channel.players.size() >= capacity;
   }
 
   static String sanitizeName(String raw) {
