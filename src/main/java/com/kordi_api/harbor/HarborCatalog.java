@@ -9,10 +9,21 @@ import tools.jackson.databind.json.JsonMapper;
 public final class HarborCatalog {
   record BaitOffer(int price, int quantity) {}
 
+  record LevelUp(int first, int increase) {
+    long price(int level) {
+      if (first <= 0 || increase <= 0) throw new IllegalArgumentException("Invalid level prices");
+      return first + (level - 1L) * increase;
+    }
+  }
+
+  record Potion(int price, int restore) {}
+
   record Economy(
       Map<String, Integer> garment,
       Map<String, Integer> headwear,
       Map<String, Integer> trinket,
+      LevelUp levelUp,
+      Map<String, Potion> potions,
       int reelPrice,
       BaitOffer bait,
       BaitOffer bulkBait) {}

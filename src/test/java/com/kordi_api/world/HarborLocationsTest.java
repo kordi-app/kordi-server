@@ -94,6 +94,24 @@ class HarborLocationsTest {
   }
 
   @Test
+  void villageCountersAndMeadowPotionsRequireTheRightPlace() {
+    String a = seat("yeoul");
+    lobby.associateHarborMember(a, 1L);
+    stand(a, -1.15, 0, -3, 0);
+    assertThat(harbor.permits(1L, "levelUp", null)).isTrue();
+    assertThat(harbor.permits(1L, "buyPotion", null)).isFalse();
+    stand(a, 3.4, 0, -1.1, 0);
+    assertThat(harbor.permits(1L, "buyPotion", null)).isTrue();
+    assertThat(harbor.permits(1L, "levelUp", null)).isFalse();
+    assertThat(harbor.permits(1L, "usePotion", null)).isFalse();
+    String meadow = seat("meadow");
+    lobby.associateHarborMember(meadow, 2L);
+    stand(meadow, 0, 0, 10, 0);
+    assertThat(harbor.permits(2L, "usePotion", null)).isTrue();
+    assertThat(harbor.permits(2L, "buyPotion", null)).isFalse();
+  }
+
+  @Test
   void authenticatesTheMovingSeatAndRemovesItOnLogoutOrDisconnect() {
     String a = seat("hall"), b = seat("neon");
     stand(a, -10, 0, 16.8, 0);

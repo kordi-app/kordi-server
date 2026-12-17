@@ -13,6 +13,11 @@ import java.util.random.RandomGenerator;
 public class HarborLedger {
   static final long WALLET_LIMIT = 1_000_000_000L;
   public long coins;
+  public CharacterGrowth growth = CharacterGrowth.INITIAL;
+
+  public record Potions(int health, int focus, long version) {}
+
+  public Potions potions = new Potions(0, 0, 0);
   public boolean dispatchPaid;
   public Map<String, Integer> basket = new HashMap<>();
 
@@ -110,7 +115,24 @@ public class HarborLedger {
       Boolean hunt,
       Boolean useBait,
       @Nullable @Positive Integer quotedPrice,
-      Boolean live) {
+      Boolean live,
+      @Nullable CharacterGrowth.Attributes attributes,
+      @Nullable @Min(1) @Max(99) Integer quantity,
+      @Nullable @PositiveOrZero Long potionVersion) {
+    public Action(
+        String type,
+        String site,
+        String id,
+        String item,
+        String slot,
+        Point target,
+        Boolean hunt,
+        Boolean useBait,
+        Integer quotedPrice,
+        Boolean live) {
+      this(type, site, id, item, slot, target, hunt, useBait, quotedPrice, live, null, null, null);
+    }
+
     public Action(
         String type,
         String site,
@@ -359,6 +381,12 @@ public class HarborLedger {
         dispatchPaid = true;
         yield new Receipt("dispatchPaid", null, 6L);
       }
+      case "buyPotion", "usePotion" -> potion(a);
+      case "levelUp" -> levelUp(a, HarborCatalog.ECONOMY.levelUp());
+      case "allocateStats" -> {
+        growth = growth.allocate(a.attributes());
+        yield Receipt.of("allocated");
+      }
       case "upgrade" -> {
         if (upgraded) yield Receipt.of("owned");
         a.requireQuote(HarborCatalog.ECONOMY.reelPrice());
@@ -391,6 +419,53 @@ public class HarborLedger {
       }
       default -> throw invalid();
     };
+  }
+
+  private static int quantity(Action action) {
+    int quantity = action.quantity() == null ? 1 : action.quantity();
+    if (quantity < 1 || quantity > 99) throw invalid();
+    return quantity;
+  }
+
+  private Receipt potion(Action action) {
+    String item = action.item();
+    boolean health = "health".equals(item);
+    if (!health && !"focus".equals(item)) throw invalid();
+    if (!Objects.equals(action.potionVersion(), potions.version()))
+      throw new CoreException(CoreExceptionCode.DATA_CONFLICT);
+    int stock = health ? potions.health() : potions.focus();
+    if (action.type().equals("buyPotion")) {
+      int count = quantity(action);
+      int price = Math.multiplyExact(HarborCatalog.ECONOMY.potions().get(item).price(), count);
+      action.requireQuote(price);
+      if (coins < price) return Receipt.of("poor");
+      if (stock > Integer.MAX_VALUE - count) throw invalid();
+      coins -= price;
+      stock += count;
+    } else {
+      if (quantity(action) != 1) throw invalid();
+      if (stock == 0) return Receipt.of("empty");
+      stock--;
+    }
+    potions =
+        health
+            ? new Potions(stock, potions.focus(), potions.version() + 1)
+            : new Potions(potions.health(), stock, potions.version() + 1);
+    return Receipt.of(action.type().equals("buyPotion") ? "potionBought" : "potionUsed");
+  }
+
+  // The quoted price grows every level, so a retry under the account lock cannot buy twice.
+  Receipt levelUp(Action action, HarborCatalog.LevelUp pricing) {
+    if (pricing == null) throw new CoreException(CoreExceptionCode.DATA_CONFLICT);
+    int count = quantity(action);
+    long price = 0;
+    for (int i = 0; i < count; i++) price += pricing.price(growth.level() + i);
+    if (price > WALLET_LIMIT) throw new CoreException(CoreExceptionCode.DATA_CONFLICT);
+    action.requireQuote((int) price);
+    if (coins < price) return Receipt.of("poor");
+    coins -= price;
+    growth = new CharacterGrowth(growth.level() + count, growth.attributes());
+    return Receipt.of("leveled");
   }
 
   private void finishEncounter(Cast line, long now) {
