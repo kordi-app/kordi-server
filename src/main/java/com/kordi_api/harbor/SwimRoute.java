@@ -30,6 +30,13 @@ final class SwimRoute {
     return Math.min(14, reach(p) * 1.22 + (chase ? 1.45 : 0));
   }
 
+  // Depth steers a resident's patrol without changing the species draw.
+  private static double depthBias(Species p, double depth) {
+    if (p.minShore() >= 5.5) return Math.max(0, 12 - depth);
+    double limit = p.habitat().equals("open") ? 16 : p.minShore() >= 3.5 ? 13 : 9;
+    return Math.min(0, limit - depth);
+  }
+
   SwimRoute(String site, Shadow home, Species p) {
     this.site = site;
     this.home = home;
@@ -38,11 +45,23 @@ final class SwimRoute {
     creek = p.habitat().equals("riffle");
     rest = p.role().equals("shelter") || p.role().equals("sand");
     double length = reach(p);
+    double x = home.point().x(), z = home.point().z();
+    double bias = creek ? 0 : depthBias(p, HallFishingWater.seaDepth(x, z));
     double angle = length > 4 ? .32 * Math.sin(home.facing()) : home.facing();
+    channel = creek ? HallFishingWater.channelX(z) : 0;
+    double hi = 0;
+    if (bias != 0) {
+      double dx = HallFishingWater.seaDepth(x + 1, z) - HallFishingWater.seaDepth(x - 1, z);
+      double dz = HallFishingWater.seaDepth(x, z + 1) - HallFishingWater.seaDepth(x, z - 1);
+      double preferred = Math.atan2(bias * dz, bias * dx) + .45 * Math.sin(home.facing());
+      hi = extent(1, length, Math.cos(preferred), Math.sin(preferred));
+      if (hi >= p.rockRadius()) angle = preferred;
+      else bias = 0;
+    }
     ax = creek ? 0 : Math.cos(angle);
     az = creek ? 1 : Math.sin(angle);
-    channel = creek ? HallFishingWater.channelX(home.point().z()) : 0;
-    double lo = extent(-1, length), hi = extent(1, length);
+    if (bias == 0) hi = extent(1, length, ax, az);
+    double lo = extent(-1, length, ax, az) * (1 - .8 * Math.min(hi, Math.abs(bias)) / length);
     half = (hi - lo) / 2;
     mid = (hi + lo) / 2;
     width = Math.min(creek ? .54 : 1.9, Math.min(length * .22, .15 + half * .46));
@@ -51,16 +70,20 @@ final class SwimRoute {
   }
 
   private Point centre(double along) {
-    double z = home.point().z() + az * along;
-    return new Point(
-        home.point().x() + ax * along + (creek ? HallFishingWater.channelX(z) - channel : 0), z);
+    return centre(along, ax, az);
   }
 
-  private double extent(int sign, double length) {
+  private Point centre(double along, double axisX, double axisZ) {
+    double z = home.point().z() + axisZ * along;
+    return new Point(
+        home.point().x() + axisX * along + (creek ? HallFishingWater.channelX(z) - channel : 0), z);
+  }
+
+  private double extent(int sign, double length, double axisX, double axisZ) {
     double end = 0;
     for (int i = 1; i <= Math.ceil(length * 5); i++) {
       double d = sign * Math.min(length, i / 5.0);
-      var c = centre(d);
+      var c = centre(d, axisX, axisZ);
       if ((creek && Math.hypot(c.x() - home.point().x(), c.z() - home.point().z()) > length + 1e-8)
           || !FishingEncounters.swimmable(site, c, p)) break;
       end = d;

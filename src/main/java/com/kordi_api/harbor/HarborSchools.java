@@ -219,16 +219,12 @@ final class HarborSchools {
     }
     double shore =
         home == null ? 0 : HallFishingWater.shoreDistance(home.point.x(), home.point.z());
-    double depth =
-        home != null && shore > 0 && !"stream".equals(site)
-            ? HallFishingWater.seaDepth(home.point, shore)
-            : 0;
-    var resident = HarborCatalog.seasonalAt(site, roll, start, habitat, shore, depth);
+    var resident = HarborCatalog.seasonalAt(site, roll, start, habitat, shore);
     long arrival = school - (1 + Integer.remainderUnsigned(mix(cellX ^ cellZ * 31), 60)) * 5000L;
     if (arrival > start
         && WorldClock.daylight(start) != WorldClock.daylight(arrival)
         && HarborCatalog.timed(resident.id()))
-      return HarborCatalog.seasonalAt(site, roll, arrival, habitat, shore, depth);
+      return HarborCatalog.seasonalAt(site, roll, arrival, habitat, shore);
     return resident;
   }
 

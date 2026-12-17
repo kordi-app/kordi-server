@@ -29,21 +29,35 @@ class HarborHabitatTest {
                 FishingEncounters.CATALOG.species().get("blueTang")))
         .isFalse();
     checkSplash("front", 3, 14, 1796706000000L, "seahorse", 13.3101416571, 56.4376156330);
-    checkSplash("front", 6, 17, 1796706000000L, "parrotfish", 24.8722242010, 68.2695885930);
-    checkSplash("north", 8, -26, 1796706000000L, "cod", 34.3300102156, -101.8975595084);
+    checkSplash("front", 6, 17, 1796706000000L, "goby", 25.0901382656, 67.8946848558);
+    checkSplash("north", 8, -26, 1796706000000L, "smelt", 36.6532591328, -97.0678244405);
     checkSplash("stream", 10, -4, 1796799600000L, "crayfish", 42.3229386062, -13.7884994116);
+  }
+
+  @Test
+  void allOpenWaterSpeciesKeepTheirOriginalOddsEvenAtTheDeepPiers() {
+    for (String site : new String[] {"front", "north"}) {
+      for (long at : new long[] {1796698800000L, 1796706000000L}) {
+        for (int i = 0; i < 2048; i++) {
+          double roll = (i + .5) / 2048;
+          var expected = HarborCatalog.seasonalAt(site, roll, at);
+          assertThat(HarborCatalog.seasonalAt(site, roll, at, null, 12)).isEqualTo(expected);
+          assertThat(HarborCatalog.seasonalAt(site, roll, at, null, 20)).isEqualTo(expected);
+        }
+      }
+    }
   }
 
   @Test
   void deepPierCastsCatchTheSameVisiblePredatorsAsTheGuest() {
     // The client derives these targets from the moving shadow, .8 units ahead.
     deepCatch("front", 1796706000000L, new Point(27.75519674, 68.43681004), "7:17", "barracuda");
-    deepCatch("north", 1796706000000L, new Point(30.16567958, -96.53633419), "8:-25", "dogfish");
-    deepCatch("front", 1796713200000L, new Point(123.73578597, -1.12127136), "33:0", "barracuda");
+    deepCatch("north", 1797055200000L, new Point(38.95773112, -99.79346700), "8:-25", "dogfish");
+    deepCatch("front", 1796835600000L, new Point(126.66375019, -.71644627), "33:0", "barracuda");
     deepCatch(
         "north",
-        1796706000000L,
-        new Point(-126.14254317, -37.72007394),
+        1796803200000L,
+        new Point(-121.33494348, -38.25443602),
         "-31:-10",
         "atlanticSalmon");
   }
@@ -60,13 +74,13 @@ class HarborHabitatTest {
 
   @Test
   void passingHammerheadBeyondTenUnitsMatchesTheRenderedGuestRoute() {
-    var target = new Point(16.86061806267509, 64.11131025324987);
+    var target = new Point(16.264595796165082, 65.81730078807225);
     var line =
         FishingEncounters.cast(
             LINE,
             "front",
             target,
-            1796713201000L,
+            1796713264600L,
             "basic",
             false,
             java.util.Map.of(),
@@ -75,7 +89,7 @@ class HarborHabitatTest {
             ordinary);
     assertThat(line.shadow()).isEqualTo("1:15");
     assertThat(line.encounter().notice()).isEqualTo(1580);
-    assertThat(Math.hypot(line.lure().x() - 17.2129978510, line.lure().z() - 64.2670937257))
+    assertThat(Math.hypot(line.lure().x() - 15.8935132480, line.lure().z() - 65.7970629539))
         .isLessThan(1e-7);
   }
 

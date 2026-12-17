@@ -17,9 +17,10 @@ public final class HallFishingWater {
   }
 
   /** Same shelf contour as the client water shader and seaDepth. */
-  public static double seaDepth(Point p, double shore) {
+  public static double seaDepth(double x, double z) {
+    double shore = shoreDistance(x, z);
     double shelf = Math.clamp((shore - 6) / 8, 0, 1);
-    double contour = 2 * Math.sin(.18 * p.x + .11 * p.z) + 1.6 * Math.cos(.21 * p.z - .07 * p.x);
+    double contour = 2 * Math.sin(.18 * x + .11 * z) + 1.6 * Math.cos(.21 * z - .07 * x);
     return Math.max(0, shore + shelf * contour);
   }
 

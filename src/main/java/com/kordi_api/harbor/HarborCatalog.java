@@ -254,19 +254,12 @@ public final class HarborCatalog {
   }
 
   static Fish seasonalAt(String site, double roll, long at, String habitat, double shoreDistance) {
-    return seasonalAt(site, roll, at, habitat, shoreDistance, shoreDistance);
-  }
-
-  static Fish seasonalAt(
-      String site, double roll, long at, String habitat, double shoreDistance, double depth) {
     var date = Instant.ofEpochMilli(at).atOffset(ZoneOffset.ofHours(9));
     boolean day = com.kordi_api.world.WorldClock.daylight(at);
     boolean cool = date.getMonthValue() >= 10 || date.getMonthValue() <= 3;
     var pool = "stream".equals(site) && "spring".equals(habitat) ? SPRING : table(site);
     var available =
         pool.stream().filter(f -> day ? !NIGHT.contains(f.id) : !DAY.contains(f.id)).toList();
-    double shallow = !"stream".equals(site) && depth > 0 ? Math.max(0, 3 - depth) : 0;
-    double offshore = "stream".equals(site) ? 0 : Math.clamp((depth - 9) / 7, 0, 1);
     return draw(
         available,
         roll,
@@ -278,17 +271,8 @@ public final class HarborCatalog {
                   : profile.habitat().equals(habitat) && shoreDistance >= profile.minShore()
                       ? 2
                       : 1;
-          double weight = profile.weight() * (cool == COOL.contains(f.id) ? 1.08 : 1) * bonus;
-          if (profile.minShore() <= 2.5) weight *= 1 + shallow;
-          if (offshore == 0) return weight;
-          return weight * (1 + offshore * (offshoreAffinity(profile) - 1));
+          return profile.weight() * (cool == COOL.contains(f.id) ? 1.08 : 1) * bonus;
         });
-  }
-
-  private static double offshoreAffinity(FishingEncounters.Species profile) {
-    if (profile.minShore() >= 5.5) return 3.5;
-    if (profile.habitat().equals("open") && profile.minShore() >= 2.5) return 1;
-    return profile.minShore() >= 3.5 ? .45 : .08;
   }
 
   private static Fish draw(List<Fish> table, double roll, ToDoubleFunction<Fish> weight) {
