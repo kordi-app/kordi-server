@@ -29,7 +29,33 @@ class HarborHabitatTest {
                 FishingEncounters.CATALOG.species().get("blueTang")))
         .isFalse();
     checkSplash("front", 3, 14, 1796706000000L, "seahorse", 13.3101416571, 56.4376156330);
+    checkSplash("front", 6, 17, 1796706000000L, "parrotfish", 24.8722242010, 68.2695885930);
+    checkSplash("north", 8, -26, 1796706000000L, "cod", 34.3300102156, -101.8975595084);
     checkSplash("stream", 10, -4, 1796799600000L, "crayfish", 42.3229386062, -13.7884994116);
+  }
+
+  @Test
+  void deepPierCastsCatchTheSameVisiblePredatorsAsTheGuest() {
+    // The client derives these targets from the moving shadow, .8 units ahead.
+    deepCatch("front", 1796706000000L, new Point(27.75519674, 68.43681004), "7:17", "barracuda");
+    deepCatch("north", 1796706000000L, new Point(30.16567958, -96.53633419), "8:-25", "dogfish");
+    deepCatch("front", 1796713200000L, new Point(123.73578597, -1.12127136), "33:0", "barracuda");
+    deepCatch(
+        "north",
+        1796706000000L,
+        new Point(-126.14254317, -37.72007394),
+        "-31:-10",
+        "atlanticSalmon");
+  }
+
+  private void deepCatch(String site, long at, Point target, String key, String fish) {
+    var ledger = new HarborLedger();
+    var cast = new HarborLedger.Action("cast", site, LINE, null, null, target, true, false);
+    ledger.apply(cast, at, ordinary);
+    assertThat(ledger.cast.shadow()).isEqualTo(key);
+    var reel = new HarborLedger.Action("reel", site, LINE, null, null);
+    assertThat(ledger.apply(reel, ledger.cast.bite() + 300, ordinary).fish()).isEqualTo(fish);
+    assertThat(ledger.basket).containsEntry(fish, 1);
   }
 
   @Test

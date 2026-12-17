@@ -16,25 +16,23 @@ public final class HallFishingWater {
     return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - 22;
   }
 
-  private static boolean deck(double x, double z) {
-    return deck(x, z, -2.5, 50.3, 37.5, 1, 8, 18, -5.6)
-        || deck(x, z, 16, -79.2, -67.5, -1, 4.6, 9.4, -2.85);
+  /** Same shelf contour as the client water shader and seaDepth. */
+  public static double seaDepth(Point p, double shore) {
+    double shelf = Math.clamp((shore - 6) / 8, 0, 1);
+    double contour = 2 * Math.sin(.18 * p.x + .11 * p.z) + 1.6 * Math.cos(.21 * p.z - .07 * p.x);
+    return Math.max(0, shore + shelf * contour);
   }
 
-  private static boolean deck(
-      double x,
-      double z,
-      double cx,
-      double cz,
-      double start,
-      int out,
-      double stem,
-      double platform,
-      double platformStart) {
-    double depth = out * (z - cz);
-    return out * (z - start) >= 0
-        && depth <= 2.41
-        && Math.abs(x - cx) <= (depth >= platformStart - .01 ? platform : stem) / 2 + .01;
+  static boolean deck(double x, double z) {
+    for (var pier : WorldContract.RULES.piers().values()) {
+      boolean horizontal = pier.x() != pier.approachX();
+      double length = horizontal ? pier.x() - pier.approachX() : pier.z() - pier.approachZ();
+      double along = Math.signum(length) * (horizontal ? x - pier.x() : z - pier.z());
+      if (along < -Math.abs(length) || along > pier.tip() + .01) continue;
+      double width = along >= pier.platformStart() - .01 ? pier.platformWidth() : pier.width();
+      if (Math.abs(horizontal ? z - pier.z() : x - pier.x()) <= width / 2 + .01) return true;
+    }
+    return false;
   }
 
   private record Section(double x, double half) {}

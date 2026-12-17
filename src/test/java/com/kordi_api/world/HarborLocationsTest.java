@@ -24,6 +24,43 @@ class HarborLocationsTest {
   }
 
   @Test
+  void onlyTheGrandHallPiersAllowWalkingOutsideTheNormalBounds() {
+    for (var key : new String[] {"deepNorth", "deepWest", "deepEast"}) {
+      var pier = WorldContract.RULES.piers().get(key);
+      double x = pier.x() + (pier.x() == pier.approachX() ? 6 : 0);
+      double z = pier.z() + (pier.z() == pier.approachZ() ? 6 : 0);
+      var offDeck = new WorldMove(x, .067, z, 0., null, null);
+      var onDeck = new WorldMove(pier.x(), .067, pier.z(), 0., null, null);
+      assertThat(lobby.move(seat("hall"), offDeck, 100)).isFalse();
+      assertThat(lobby.move(seat("neon"), onDeck, 100)).isFalse();
+    }
+  }
+
+  @Test
+  void walksAndFishesFromEveryOffshorePlatformOnlyOverOpenWater() {
+    for (var key : new String[] {"deepFront", "deepNorth", "deepWest", "deepEast"}) {
+      var lobby = new WorldLobby();
+      var access = new HarborLocations(lobby);
+      String id = lobby.join("hall", "visitor").orElseThrow().player().id();
+      lobby.associateHarborMember(id, 5);
+      var site = key.equals("deepFront") || key.equals("deepEast") ? "front" : "north";
+      var pier = WorldContract.RULES.piers().get(key);
+      double dx = Math.signum(pier.x() - pier.approachX());
+      double dz = Math.signum(pier.z() - pier.approachZ());
+      double x = pier.x() + dx * 2, z = pier.z() + dz * 2;
+      var move = new WorldMove(x, .067, z, Math.atan2(dx, dz), null, null);
+      assertThat(lobby.move(id, move, 100)).isTrue();
+      var target = new Point(x + dx * 4.6, z + dz * 4.6);
+      assertThat(access.permits(5L, "cast", site, target)).isTrue();
+      assertThat(access.permits(5L, "cast", site.equals("front") ? "north" : "front", target))
+          .isFalse();
+      assertThat(access.permits(5L, "cast", site, new Point(x + dz * 2, z + dx * 2))).isFalse();
+      assertThat(HallFishingWater.water(site, new Point(pier.x(), pier.z()))).isFalse();
+      assertThat(access.permits(5L, "cast", site, new Point(x + dx * 11, z + dz * 11))).isFalse();
+    }
+  }
+
+  @Test
   void doesNotAuthorizeTheReefButAllowsAdjacentSeaWater() {
     String id = seat("hall");
     lobby.associateHarborMember(id, 5);

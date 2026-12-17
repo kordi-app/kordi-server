@@ -818,7 +818,9 @@ public class WorldLobby {
     if (!Double.isFinite(move.x()) || !Double.isFinite(move.z()) || !Double.isFinite(move.h())) {
       return false;
     }
-    if (Math.abs(move.x()) > bounds.maxAbsX() || Math.abs(move.z()) > bounds.maxAbsZ()) {
+    // Only the offshore boardwalks extend past the ordinary movement bounds.
+    if ((Math.abs(move.x()) > bounds.maxAbsX() || Math.abs(move.z()) > bounds.maxAbsZ())
+        && !("hall".equals(channel.region()) && HallFishingWater.deck(move.x(), move.z()))) {
       return false;
     }
     if (move.y() != null

@@ -26,6 +26,7 @@ public record WorldContract(
     TerrainRegion yeoul,
     TerrainRegion meadow,
     Citadel citadel,
+    Map<String, Pier> piers,
     Spring spring,
     Balls balls,
     CourseRules course,
@@ -45,6 +46,16 @@ public record WorldContract(
 
   /** 위치로 받아 주는 범위 (가장 넓은 지역인 섬보다 여유 있게) */
   public record Bounds(double maxAbsX, double maxAbsZ, double maxY) {}
+
+  public record Pier(
+      double x,
+      double z,
+      double approachX,
+      double approachZ,
+      double width,
+      double platformWidth,
+      double platformStart,
+      double tip) {}
 
   /**
    * 사람이 낼 수 있는 이동 (점프 코스 판정과 보상 지역의 여정 검증이 같이 쓴다). 클라이언트 물리(걷기 4.2, 점프 7.5, 튕기는 발판 12)가 이 안에 있어야

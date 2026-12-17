@@ -19,6 +19,14 @@
     "entry": { "x": 0, "y": 12, "z": 51 },
     "lift": { "x": -19, "z": -39.35, "low": 12, "high": 52, "durationMs": 9000, "dwellMs": 3600 }
   },
+  "piers": {
+    "north": { "x": 16, "z": -79.2, "approachX": 16, "approachZ": -67.5, "width": 4.6, "platformWidth": 9.4, "platformStart": -2.85, "tip": 2.4 },
+    "front": { "x": -2.5, "z": 50.3, "approachX": -2.5, "approachZ": 37.5, "width": 8, "platformWidth": 18, "platformStart": -5.6, "tip": 2.4 },
+    "deepNorth": { "x": 36, "z": -91, "approachX": 36, "approachZ": -74, "width": 3.6, "platformWidth": 8, "platformStart": -2.6, "tip": 2.4 },
+    "deepFront": { "x": 26, "z": 61, "approachX": 26, "approachZ": 44, "width": 3.6, "platformWidth": 8, "platformStart": -2.6, "tip": 2.4 },
+    "deepEast": { "x": 119, "z": 4, "approachX": 102, "approachZ": 4, "width": 3.6, "platformWidth": 8, "platformStart": -2.6, "tip": 2.4 },
+    "deepWest": { "x": -119, "z": -32, "approachX": -102, "approachZ": -32, "width": 3.6, "platformWidth": 8, "platformStart": -2.6, "tip": 2.4 }
+  },
   "spring": { "x": -76.8, "z": -51.5, "swimRx": 2.55, "swimRz": 2.25, "northHomeZ": -53.15 },
   "balls": { "regions": ["neon", "cathedral", "lounge"], "max": 2 },
   "course": {
