@@ -8,6 +8,20 @@ import org.junit.jupiter.api.Test;
 class WorldLobbyTest {
 
   @Test
+  void meadowUsesItsOwnEntranceAndBoundsInThePreferredChannel() {
+    var lobby = new WorldLobby();
+    var seat = lobby.join("meadow", "walker", "2").orElseThrow();
+    assertThat(seat.channel()).isEqualTo(new WorldLobby.ChannelKey("meadow", 2));
+    var player = seat.player();
+    assertThat(player.z()).isEqualTo(29.25);
+    assertThat(player.y()).isEqualTo(WorldContract.RULES.meadow().entry().y());
+    assertThat(lobby.move(player.id(), new WorldMove(0., 8., 35., 0., null, null), 1000)).isTrue();
+    assertThat(lobby.move(player.id(), new WorldMove(0., 8., 40., 0., null, null), 1200)).isFalse();
+    assertThat(lobby.move(player.id(), new WorldMove(41., 8., 35., 0., null, null), 1400))
+        .isFalse();
+  }
+
+  @Test
   void yeoulAdmitsGuestsInThePreferredChannelAtTheForestEntrance() {
     var lobby = new WorldLobby();
     var seat = lobby.join("yeoul", "guest", "2").orElseThrow();

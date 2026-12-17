@@ -189,11 +189,14 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
   }
 
   private void join(WebSocketSession rawSession) {
+    String region = queryParam(rawSession, "region");
+    // member=1 only requests a ticket check. Only a redeemed ticket sets USER_ID.
+    if (WorldLobby.MEADOW.equals(region) && !rawSession.getAttributes().containsKey(USER_ID)) {
+      disconnect(rawSession, CloseStatus.POLICY_VIOLATION.withReason("login required"));
+      return;
+    }
     var seat =
-        lobby.join(
-            queryParam(rawSession, "region"),
-            queryParam(rawSession, "name"),
-            queryParam(rawSession, "channel"));
+        lobby.join(region, queryParam(rawSession, "name"), queryParam(rawSession, "channel"));
     if (seat.isEmpty()) {
       // 전체 정원 초과: 클라이언트는 이 코드로 혼자 모드 전환
       disconnect(rawSession, CloseStatus.SERVICE_OVERLOAD.withReason("full"));

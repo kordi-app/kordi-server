@@ -687,6 +687,32 @@ class WorldSocketHandlerTest {
   }
 
   @Test
+  void meadowRequiresARedeemedTicketBeforeJoining() throws Exception {
+    var guest = new FakeSession("1.1.1.1", "guest", 3);
+    guest.region = "meadow";
+    handler.afterConnectionEstablished(guest);
+    assertThat(guest.closedWith.getCode()).isEqualTo(CloseStatus.POLICY_VIOLATION.getCode());
+    assertThat(guest.types()).doesNotContain("welcome");
+
+    var invalid = new FakeSession("2.2.2.2", "invalid", 3);
+    invalid.region = "meadow";
+    invalid.member = true;
+    handler.afterConnectionEstablished(invalid);
+    handler.handleTextMessage(invalid, new TextMessage("{\"t\":\"auth\",\"ticket\":\"bad\"}"));
+    assertThat(invalid.isOpen()).isFalse();
+    assertThat(invalid.types()).doesNotContain("welcome");
+
+    var member = new FakeSession("3.3.3.3", "member", 3);
+    member.region = "meadow";
+    member.member = true;
+    handler.afterConnectionEstablished(member);
+    assertThat(lobby.totalPlayers()).isZero();
+    authenticate(member, 91L);
+    assertThat(member.last("welcome").path("region").asString()).isEqualTo("meadow");
+    assertThat(lobby.totalPlayers()).isOne();
+  }
+
+  @Test
   void yeoulGuestsSeeEachOtherWithoutLeakingMovementToTheHall() throws Exception {
     var hall = connect("1.1.1.1", "hall");
     var guide = new FakeSession("2.2.2.2", "guide", WorldContract.RULES.protocol());

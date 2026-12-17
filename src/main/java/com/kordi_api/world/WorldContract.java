@@ -23,7 +23,8 @@ public record WorldContract(
     Bounds bounds,
     Movement movement,
     Lift lift,
-    Village yeoul,
+    TerrainRegion yeoul,
+    TerrainRegion meadow,
     Citadel citadel,
     Spring spring,
     Balls balls,
@@ -143,7 +144,7 @@ public record WorldContract(
     }
   }
 
-  public record Village(Bounds bounds, Island entry) {}
+  public record TerrainRegion(Bounds bounds, Island entry) {}
 
   public record Citadel(Bounds bounds, Island entry, Freight lift) {}
 

@@ -33,6 +33,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class WorldLobby {
 
+  static final String MEADOW = "meadow";
   static final String YEOUL = "yeoul";
   static final String CITADEL = "citadel";
   static final int CHANNEL_CAPACITY = 30;
@@ -203,8 +204,15 @@ public class WorldLobby {
       return Optional.empty();
     }
     String region = normalizeRegion(rawRegion);
+    var spawn =
+        switch (region) {
+          case MEADOW -> WorldContract.RULES.meadow().entry();
+          case YEOUL -> WorldContract.RULES.yeoul().entry();
+          case CITADEL -> WorldContract.RULES.citadel().entry();
+          default -> null;
+        };
     int number = 1;
-    if ((CITADEL.equals(region) || YEOUL.equals(region) || DEFAULT_REGION.equals(region))
+    if ((spawn != null || DEFAULT_REGION.equals(region))
         && preferred != null
         && preferred.matches("[1-9][0-9]?")) {
       int requested = Integer.parseInt(preferred);
@@ -219,11 +227,7 @@ public class WorldLobby {
 
     String id = Long.toString(sequence.incrementAndGet(), 36);
     WorldPlayer player = new WorldPlayer(id, sanitizeName(rawName), 0, 0, 3.6, 0, null, null, null);
-    if (CITADEL.equals(region) || YEOUL.equals(region)) {
-      var spawn =
-          YEOUL.equals(region)
-              ? WorldContract.RULES.yeoul().entry()
-              : WorldContract.RULES.citadel().entry();
+    if (spawn != null) {
       player = player.moved(spawn.x(), spawn.y(), spawn.z(), 0, null, null);
     }
     channel.players.put(id, player);
@@ -803,6 +807,7 @@ public class WorldLobby {
   private static boolean isValid(WorldMove move, ChannelKey channel) {
     var bounds =
         switch (channel.region()) {
+          case MEADOW -> WorldContract.RULES.meadow().bounds();
           case YEOUL -> WorldContract.RULES.yeoul().bounds();
           case CITADEL -> WorldContract.RULES.citadel().bounds();
           default -> WorldContract.RULES.bounds();
