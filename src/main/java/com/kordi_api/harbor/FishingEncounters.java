@@ -81,10 +81,37 @@ final class FishingEncounters {
   private record Route(double distance, Point via) {}
 
   private record Candidate(
-      String key, String fish, Point from, Route route, int notice, int travel, int generation) {}
+      String key,
+      String fish,
+      Point from,
+      double facing,
+      Route route,
+      int notice,
+      int travel,
+      int generation) {}
 
   private static double distance(Point a, Point b) {
     return Math.hypot(a.x() - b.x(), a.z() - b.z());
+  }
+
+  private static double bearing(Point from, Point to) {
+    return Math.atan2(to.x() - from.x(), to.z() - from.z());
+  }
+
+  private static double turn(double angle) {
+    return Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle)));
+  }
+
+  // Match fishing-encounter.ts. Apply this after selection so a wide turn
+  // cannot change the winner or disqualify a reachable fish.
+  static int approachMs(int mm, int travel, Point from, double facing, Point target, Point via) {
+    if (mm < 600) return travel;
+    double first = bearing(from, via == null ? target : via);
+    double radians = turn(first - facing) + (via == null ? 0 : turn(bearing(via, target) - first));
+    double metres = Math.min(4, mm / 1000.0);
+    double steering = Math.sqrt(metres) * (500 + 620 * radians);
+    double braking = 900 * (.7 * metres - distance(via == null ? from : via, target));
+    return Math.max(travel, (int) Math.round(Math.max(steering, braking)));
   }
 
   private static final Map<Integer, List<int[]>> ROCK_ROWS = new HashMap<>();
@@ -329,7 +356,16 @@ final class FishingEncounters {
               || notice < best.notice
               || travel < best.travel
               || (travel == best.travel && home.key().compareTo(best.key) < 0))
-            best = new Candidate(home.key(), fish, pose.point(), route, notice, travel, generation);
+            best =
+                new Candidate(
+                    home.key(),
+                    fish,
+                    pose.point(),
+                    pose.facing(),
+                    route,
+                    notice,
+                    travel,
+                    generation);
           break;
         }
       }
@@ -361,7 +397,9 @@ final class FishingEncounters {
               0));
     Species winner = CATALOG.species.get(best.fish);
     Rule rule = CATALOG.behaviors.get(winner.behavior);
-    int arrival = best.notice + best.travel;
+    int mm = HarborLedger.specimen(best.fish, best.key, school, best.generation).mm();
+    int arrival =
+        best.notice + approachMs(mm, best.travel, best.from, best.facing, target, best.route.via);
     int pause = sample(rule.pauseMin, rule.pauseMax, rng);
     long bite = at + arrival + pause;
     boolean stolen = streak < 2 && rng.nextDouble() < rule.steal && !winner.food.equals(food);
