@@ -3,6 +3,7 @@ package com.kordi_api.global.security.oauth2;
 import com.kordi_api.user.entity.OAuthProvider;
 import com.kordi_api.user.entity.User;
 import com.kordi_api.user.repository.UserRepository;
+import com.kordi_api.user.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.oauth2.client.userinfo.DefaultOAuth2UserService;
@@ -17,6 +18,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
 
   private final UserRepository userRepository;
   private final NicknameGenerator nicknames;
+  private final UserService users;
 
   @Override
   public OAuth2User loadUser(OAuth2UserRequest userRequest) throws OAuth2AuthenticationException {
@@ -41,7 +43,7 @@ public class CustomOAuth2UserService extends DefaultOAuth2UserService {
   private void register(OAuthProvider provider, OAuth2UserInfo userInfo) {
     for (int attempt = 0; ; attempt++) {
       try {
-        userRepository.save(
+        users.register(
             User.builder()
                 .email(userInfo.getEmail())
                 .nickname(nicknames.uniqueFrom(userInfo.getName()))

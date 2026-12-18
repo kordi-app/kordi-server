@@ -28,7 +28,8 @@
   "levelUp": { "first": 100, "increase": 50 },
   "potions": {
     "health": { "price": 6, "restore": 40 },
-    "focus": { "price": 4, "restore": 24 }
+    "focus": { "price": 4, "restore": 24 },
+    "revival": { "price": 30, "restore": 0 }
   },
   "reelPrice": 600,
   "bait": {

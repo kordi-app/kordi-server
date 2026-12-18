@@ -3,6 +3,8 @@ package com.kordi_api.harbor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
+import com.kordi_api.inventory.ConsumableInventory;
+import com.kordi_api.inventory.GearInventory;
 import com.kordi_api.support.MutableClock;
 import com.kordi_api.world.HarborLocations;
 import java.util.Optional;
@@ -28,9 +30,16 @@ class HarborReelTimingTest {
     clock.set(arrival);
     var accounts = mock(HarborAccounts.class);
     var account = mock(HarborAccount.class);
+    var gear = mock(GearInventory.class);
+    var consumables = mock(ConsumableInventory.class);
     var service =
         new HarborService(
-            accounts, clock, mock(ApplicationEventPublisher.class), mock(HarborLocations.class));
+            accounts,
+            gear,
+            consumables,
+            clock,
+            mock(ApplicationEventPublisher.class),
+            mock(HarborLocations.class));
     when(accounts.forUpdate(1L))
         .thenAnswer(
             ignored -> {
@@ -45,6 +54,7 @@ class HarborReelTimingTest {
 
     var result = service.change(1L, new HarborLedger.Action(command, "north", "line", null, null));
 
+    verifyNoInteractions(gear, consumables);
     assertThat(result.receipt().type()).isEqualTo(outcome);
     assertThat(result.receivedAt()).isEqualTo(arrival);
     assertThat(result.serverTime()).isEqualTo(arrival + 600);

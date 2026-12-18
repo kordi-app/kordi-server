@@ -69,6 +69,26 @@ class CharacterGrowthTest {
   }
 
   @Test
+  void revivalStonesShareStockVersionAndCannotBeSpentTwice() {
+    var ledger =
+        json.readValue(
+            "{\"coins\":60,\"potions\":{\"health\":2,\"focus\":1,\"version\":7}}",
+            HarborLedger.class);
+    var random = new Random();
+    assertThat(ledger.potions.revival()).isZero();
+    assertThatThrownBy(() -> ledger.apply(shop("buyPotion", "revival", 1, 1, 7), 0, random))
+        .isInstanceOf(CoreException.class);
+    ledger.apply(shop("buyPotion", "revival", 2, 60, 7), 1, random);
+    var saved = json.readValue(json.writeValueAsString(ledger), HarborLedger.class);
+    assertThat(saved.coins).isZero();
+    assertThat(saved.potions).isEqualTo(new HarborLedger.Potions(2, 1, 2, 8));
+    var use = shop("usePotion", "revival", 1, null, 8);
+    assertThat(saved.apply(use, 2, random).type()).isEqualTo("potionUsed");
+    assertThatThrownBy(() -> saved.apply(use, 3, random)).isInstanceOf(CoreException.class);
+    assertThat(saved.potions).isEqualTo(new HarborLedger.Potions(2, 1, 1, 9));
+  }
+
+  @Test
   void stockChangesOncePerVersionAndSurvivesReload() {
     var ledger = json.readValue("{\"coins\":30}", HarborLedger.class);
     var random = new Random();
@@ -95,7 +115,7 @@ class CharacterGrowthTest {
         })
       assertThatThrownBy(() -> saved.apply(invalid, 8, random)).isInstanceOf(CoreException.class);
     assertThat(saved.coins).isZero();
-    assertThat(saved.potions).isEqualTo(new HarborLedger.Potions(2, 3, 3));
+    assertThat(saved.potions).isEqualTo(new HarborLedger.Potions(2, 3, 0, 3));
   }
 
   @Test

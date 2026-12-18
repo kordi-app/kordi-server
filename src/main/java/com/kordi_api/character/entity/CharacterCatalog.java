@@ -8,8 +8,7 @@ import java.util.Set;
 /**
  * 캐릭터 꾸미기 아이템 목록. 클라이언트 entities/character/model/catalog.ts와 짝.
  *
- * <p>대부분은 처음부터 고를 수 있고, 일부 모자는 점프 코스를 완주해야 열린다(보상). 펫과 보상 액세서리는 숨겨진 곳에서 얻으며 character_unlocks에
- * 저장된다.
+ * <p>기본 장비와 월드 보상은 계정 소유 목록에서 관리한다. 기존 코스 기록과 해금 내역은 이관 시에만 참조한다.
  */
 public final class CharacterCatalog {
 
@@ -68,6 +67,17 @@ public final class CharacterCatalog {
           Course.CLOCKWORK,
           "maestro-crown",
           Course.SYMPHONY);
+
+  public static boolean isReward(String code) {
+    return REWARD_HATS.containsKey(code)
+        || REWARD_ACCESSORIES.contains(code)
+        || PETS.contains(code);
+  }
+
+  public static final Set<String> BASIC_GEAR =
+      java.util.stream.Stream.concat(HATS.stream(), ACCESSORIES.stream())
+          .filter(code -> !isReward(code))
+          .collect(java.util.stream.Collectors.toUnmodifiableSet());
 
   public static Optional<String> rewardHatOf(Course course) {
     return REWARD_HATS.entrySet().stream()

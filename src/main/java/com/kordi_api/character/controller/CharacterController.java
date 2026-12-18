@@ -19,7 +19,7 @@ public class CharacterController {
 
   @GetMapping
   public ApiResponse<CharacterResponse> get(@LoginUser Long userId) {
-    return ApiResponse.success(characterService.get(userId));
+    return ApiResponse.success(characterService.getMine(userId));
   }
 
   @PutMapping

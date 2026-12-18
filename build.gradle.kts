@@ -60,6 +60,7 @@ tasks.withType<Test> {
 }
 
 tasks.test {
+	inputs.file("deploy/verify-inventory.sql")
 	useJUnitPlatform { excludeTags("account-browser") }
 }
 

@@ -15,9 +15,34 @@ public class HarborLedger {
   public long coins;
   public CharacterGrowth growth = CharacterGrowth.INITIAL;
 
-  public record Potions(int health, int focus, long version) {}
+  public record Potions(int health, int focus, Integer revival, long version) {
+    static final Map<String, String> CODES =
+        Map.of("health", "health-potion", "focus", "focus-potion", "revival", "revival-stone");
 
-  public Potions potions = new Potions(0, 0, 0);
+    Potions withInventory(Map<String, Integer> stock) {
+      return new Potions(
+          stock.getOrDefault(CODES.get("health"), 0),
+          stock.getOrDefault(CODES.get("focus"), 0),
+          stock.getOrDefault(CODES.get("revival"), 0),
+          version);
+    }
+
+    int count(String item) {
+      return switch (item) {
+        case "health" -> health;
+        case "focus" -> focus;
+        case "revival" -> revival;
+        default -> throw invalid();
+      };
+    }
+
+    public Potions {
+      // Ledgers saved before revival stones have no revival field.
+      if (revival == null) revival = 0;
+    }
+  }
+
+  public Potions potions = new Potions(0, 0, 0, 0);
   public boolean dispatchPaid;
   public Map<String, Integer> basket = new HashMap<>();
 
@@ -429,11 +454,10 @@ public class HarborLedger {
 
   private Receipt potion(Action action) {
     String item = action.item();
-    boolean health = "health".equals(item);
-    if (!health && !"focus".equals(item)) throw invalid();
+    if (item == null || !HarborCatalog.ECONOMY.potions().containsKey(item)) throw invalid();
     if (!Objects.equals(action.potionVersion(), potions.version()))
       throw new CoreException(CoreExceptionCode.DATA_CONFLICT);
-    int stock = health ? potions.health() : potions.focus();
+    int stock = potions.count(item);
     if (action.type().equals("buyPotion")) {
       int count = quantity(action);
       int price = Math.multiplyExact(HarborCatalog.ECONOMY.potions().get(item).price(), count);
@@ -448,9 +472,11 @@ public class HarborLedger {
       stock--;
     }
     potions =
-        health
-            ? new Potions(stock, potions.focus(), potions.version() + 1)
-            : new Potions(potions.health(), stock, potions.version() + 1);
+        new Potions(
+            "health".equals(item) ? stock : potions.health(),
+            "focus".equals(item) ? stock : potions.focus(),
+            "revival".equals(item) ? stock : potions.revival(),
+            potions.version() + 1);
     return Receipt.of(action.type().equals("buyPotion") ? "potionBought" : "potionUsed");
   }
 

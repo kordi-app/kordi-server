@@ -8,7 +8,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import com.kordi_api.character.dto.AppearanceDto;
-import com.kordi_api.character.dto.CharacterResponse;
 import com.kordi_api.character.entity.CharacterCatalog;
 import com.kordi_api.character.service.CharacterService;
 import com.kordi_api.global.store.InMemoryExpiringStoreFactory;
@@ -261,7 +260,8 @@ class WorldSocketHandlerTest {
     given(userRepository.findById(7L)).willReturn(Optional.of(user));
     given(characterService.get(anyLong()))
         .willReturn(
-            new CharacterResponse(new AppearanceDto("cat", null, "smile", null, null), List.of()));
+            new CharacterService.Profile(
+                new AppearanceDto("cat", null, "smile", null, null), List.of()));
 
     String ticket = tickets.issue(7L);
     handler.handleTextMessage(

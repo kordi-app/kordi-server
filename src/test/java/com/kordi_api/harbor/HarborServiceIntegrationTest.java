@@ -3,6 +3,8 @@ package com.kordi_api.harbor;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
+import com.kordi_api.global.exception.CoreException;
+import com.kordi_api.global.exception.CoreExceptionCode;
 import com.kordi_api.support.IntegrationTest;
 import com.kordi_api.support.MutableClock;
 import com.kordi_api.user.entity.OAuthProvider;
@@ -21,6 +23,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 @IntegrationTest
 class HarborServiceIntegrationTest {
   @Autowired HarborService harbor;
+  @Autowired org.springframework.jdbc.core.JdbcTemplate jdbc;
+  @Autowired com.kordi_api.character.service.CharacterService characters;
   @Autowired UserRepository users;
   @Autowired MutableClock clock;
   @MockitoBean HarborLocations locations;
@@ -142,6 +146,18 @@ class HarborServiceIntegrationTest {
     }
     assertThat(harbor.get(user).ledger().coins).isEqualTo(coins - price);
     assertThat(harbor.look(user)).containsEntry("garment", "tide-sailor");
+    assertThat(
+            jdbc.queryForList(
+                "SELECT reason FROM item_history WHERE user_id=? AND item_code='tide-sailor'",
+                String.class,
+                user))
+        .containsExactly("SHOP");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_equipment WHERE user_id=? AND slot='GARMENT'",
+                Long.class,
+                user))
+        .isOne();
     assertThat(harbor.get(player()).ledger().wardrobe.owned).isEmpty();
     harbor.change(user, act("removeFashion", null, null, null, "garment"));
     assertThat(harbor.look(user)).isEmpty();
@@ -152,6 +168,186 @@ class HarborServiceIntegrationTest {
                 .type())
         .isEqualTo("stale");
     assertThat(harbor.get(user).ledger().wardrobe.owned).containsExactly("tide-sailor");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_equipment WHERE user_id=? AND slot='GARMENT'",
+                Long.class,
+                user))
+        .isZero();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT quantity FROM user_items WHERE user_id=? AND item_code='tide-sailor'",
+                Integer.class,
+                user))
+        .isOne();
+  }
+
+  @Test
+  void removingTailorPiecesRevealsBaseGearAndLeavesThePetEquipped() {
+    var id = player();
+    characters.grantReward(id, "star-crown");
+    characters.grantReward(id, "gold-necklace");
+    characters.grantReward(id, "moon-whale");
+    jdbc.update(
+        "INSERT INTO harbor_ledgers(user_id,ledger) VALUES (?,?)",
+        id,
+        """
+        {"coins":1000,"wardrobe":{"look":{"headwear":"buoy-cap"},"owned":["buoy-cap","pearl-collar"]}}
+        """);
+    harbor.change(id, act("wearFashion", null, null, "pearl-collar", null));
+    assertThat(harbor.look(id))
+        .containsEntry("headwear", "buoy-cap")
+        .containsEntry("trinket", "pearl-collar");
+    jdbc.update(
+        "UPDATE harbor_ledgers SET ledger=JSON_REMOVE(ledger,'$.wardrobe') WHERE user_id=?", id);
+    assertThat(harbor.look(id))
+        .containsEntry("headwear", "buoy-cap")
+        .containsEntry("trinket", "pearl-collar");
+    harbor.change(id, act("removeFashion", null, null, null, "headwear"));
+    harbor.change(id, act("removeFashion", null, null, null, "trinket"));
+    assertThat(harbor.look(id)).isEmpty();
+    var appearance = characters.getMine(id).appearance();
+    assertThat(appearance.hat()).isEqualTo("star-crown");
+    assertThat(appearance.accessory()).isEqualTo("gold-necklace");
+    assertThat(appearance.pet()).isEqualTo("moon-whale");
+    assertThat(harbor.get(id).ledger().coins).isEqualTo(1000);
+    assertThat(harbor.get(id).ledger().wardrobe.owned)
+        .containsExactlyInAnyOrder("buoy-cap", "pearl-collar");
+  }
+
+  @Test
+  void allTailorItemsHaveTheirClientsSlotInTheInventoryCatalog() {
+    var catalog =
+        jdbc.queryForMap(
+            "SELECT COUNT(*) AS total FROM items WHERE kind IN ('TRINKET','HEADWEAR','GARMENT')");
+    int size = 0;
+    for (String slot : List.of("garment", "headwear", "trinket")) {
+      var expected =
+          switch (slot) {
+            case "garment" -> HarborCatalog.ECONOMY.garment();
+            case "headwear" -> HarborCatalog.ECONOMY.headwear();
+            default -> HarborCatalog.ECONOMY.trinket();
+          };
+      assertThat(
+              jdbc.queryForList(
+                  "SELECT code FROM items WHERE kind=?",
+                  String.class,
+                  slot.toUpperCase(java.util.Locale.ROOT)))
+          .containsExactlyInAnyOrderElementsOf(expected.keySet());
+      size += expected.size();
+    }
+    assertThat(catalog.get("total")).isEqualTo((long) size);
+  }
+
+  private long shopper(int coins) {
+    long id = player();
+    when(locations.permits(id, "buyPotion", null)).thenReturn(true);
+    when(locations.permits(id, "usePotion", null)).thenReturn(true);
+    jdbc.update(
+        "INSERT INTO harbor_ledgers(user_id,ledger) VALUES (?,JSON_OBJECT('coins',?))", id, coins);
+    return id;
+  }
+
+  private HarborLedger.Action shop(
+      String type, String item, int count, Integer quote, long version) {
+    return new HarborLedger.Action(
+        type, null, null, item, null, null, null, null, quote, null, null, count, version);
+  }
+
+  private List<String> receipts(long owner) {
+    return jdbc.queryForList(
+        """
+      SELECT CONCAT(item_code,'/',reason,'/',quantity_delta) FROM item_history
+      WHERE user_id=? AND event_key LIKE 'potion:%' ORDER BY id
+      """,
+        String.class, owner);
+  }
+
+  @Test
+  void potionCodesMatchPricesAndOnlySuccessfulTransactionsChangeStock() {
+    assertThat(HarborLedger.Potions.CODES.keySet())
+        .isEqualTo(HarborCatalog.ECONOMY.potions().keySet());
+    assertThat(jdbc.queryForList("SELECT code FROM items WHERE kind='CONSUMABLE'", String.class))
+        .containsExactlyInAnyOrderElementsOf(HarborLedger.Potions.CODES.values());
+    long user = shopper(26);
+    assertThat(harbor.change(user, shop("buyPotion", "health", 3, 18, 0)).receipt().type())
+        .isEqualTo("potionBought");
+    harbor.change(user, shop("buyPotion", "focus", 2, 8, 1));
+    assertThat(harbor.change(user, shop("buyPotion", "revival", 1, 30, 2)).receipt().type())
+        .isEqualTo("poor");
+    assertThat(harbor.change(user, shop("usePotion", "revival", 1, null, 2)).receipt().type())
+        .isEqualTo("empty");
+    assertThatThrownBy(() -> harbor.change(user, shop("buyPotion", "health", 3, 1, 2)))
+        .isInstanceOf(CoreException.class);
+    harbor.change(user, shop("usePotion", "health", 1, null, 2));
+    var saved = harbor.get(user).ledger();
+    assertThat(saved.potions).isEqualTo(new HarborLedger.Potions(2, 2, 0, 3));
+    assertThat(saved.coins).isZero();
+    assertThat(receipts(user))
+        .containsExactly("health-potion/SHOP/3", "focus-potion/SHOP/2", "health-potion/USE/-1");
+    assertThat(harbor.get(shopper(10)).ledger().potions)
+        .isEqualTo(new HarborLedger.Potions(0, 0, 0, 0));
+  }
+
+  private void race(long user, HarborLedger.Action action, String expected) throws Exception {
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      Callable<String> request =
+          () -> {
+            try {
+              return harbor.change(user, action).receipt().type();
+            } catch (CoreException conflict) {
+              assertThat(conflict.getErrorCode()).isEqualTo(CoreExceptionCode.DATA_CONFLICT);
+              return "conflict";
+            }
+          };
+      var replies = pool.invokeAll(List.of(request, request));
+      assertThat(List.of(replies.get(0).get(), replies.get(1).get()))
+          .containsExactlyInAnyOrder(expected, "conflict");
+    }
+  }
+
+  @Test
+  void racingTabsPayAndSpendOnceAndDepletionKeepsTheVersionAndReceipts() throws Exception {
+    long user = shopper(120);
+    race(user, shop("buyPotion", "revival", 1, 30, 0), "potionBought");
+    assertThat(harbor.get(user).ledger().coins).isEqualTo(90);
+    race(user, shop("usePotion", "revival", 1, null, 1), "potionUsed");
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_items WHERE user_id=? AND item_code='revival-stone'",
+                Long.class,
+                user))
+        .isZero();
+    // A stale copy cannot restore the last stone.
+    jdbc.update(
+        "UPDATE harbor_ledgers SET ledger=JSON_SET(ledger,'$.potions.revival',5) WHERE user_id=?",
+        user);
+    assertThat(harbor.get(user).ledger().potions).isEqualTo(new HarborLedger.Potions(0, 0, 0, 2));
+    assertThat(harbor.change(user, shop("usePotion", "revival", 1, null, 2)).receipt().type())
+        .isEqualTo("empty");
+    harbor.change(user, shop("buyPotion", "revival", 2, 60, 2));
+    var saved = harbor.get(user).ledger();
+    assertThat(saved.coins).isEqualTo(30);
+    assertThat(saved.potions).isEqualTo(new HarborLedger.Potions(0, 0, 2, 3));
+    assertThat(receipts(user))
+        .containsExactly("revival-stone/SHOP/1", "revival-stone/USE/-1", "revival-stone/SHOP/2");
+  }
+
+  @Test
+  void aReceiptFailureRollsBackTheStockAndWalletTogether() {
+    long user = shopper(50);
+    jdbc.update(
+        """
+        INSERT INTO item_history (user_id,item_code,event_key,reason,quantity_delta,created_at)
+        VALUES (?,'focus-potion','potion:1','SHOP',1,UTC_TIMESTAMP(6))
+        """,
+        user);
+    assertThatThrownBy(() -> harbor.change(user, shop("buyPotion", "health", 2, 12, 0)))
+        .isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
+    var saved = harbor.get(user).ledger();
+    assertThat(saved.coins).isEqualTo(50);
+    assertThat(saved.potions).isEqualTo(new HarborLedger.Potions(0, 0, 0, 0));
+    assertThat(receipts(user)).containsExactly("focus-potion/SHOP/1");
   }
 
   @Test

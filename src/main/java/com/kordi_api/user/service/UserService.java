@@ -2,6 +2,8 @@ package com.kordi_api.user.service;
 
 import com.kordi_api.global.exception.CoreException;
 import com.kordi_api.global.exception.CoreExceptionCode;
+import com.kordi_api.inventory.GearInventory;
+import com.kordi_api.inventory.WeaponInventory;
 import com.kordi_api.user.dto.UserResponse;
 import com.kordi_api.user.dto.UserSearchResponse;
 import com.kordi_api.user.dto.UserUpdateRequest;
@@ -18,6 +20,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class UserService {
 
   private final UserRepository userRepository;
+  private final WeaponInventory inventory;
+  private final GearInventory gear;
+
+  /** The OAuth callback retries outside this transaction, including on a nickname collision. */
+  @Transactional
+  public User register(User account) {
+    User saved = userRepository.saveAndFlush(account);
+    gear.grantBasics(saved.getId());
+    inventory.grantStarter(saved.getId());
+    return saved;
+  }
 
   public UserResponse getUser(Long userId) {
     return UserResponse.from(getUserOrThrow(userId));

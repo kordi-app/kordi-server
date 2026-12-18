@@ -159,6 +159,25 @@ class SchemaMigrationTest {
       }
       assertThat(history).startsWith("1:BASELINE", "2:SQL", "3:SQL");
     }
+    // Neither legacy user has a character appearance or harbor ledger.
+    try (Connection root = rootConnection();
+        Statement st = root.createStatement()) {
+      st.execute("use " + legacy);
+      try (ResultSet rs =
+          st.executeQuery(
+              """
+          SELECT i.user_id FROM user_items i
+          JOIN user_equipment e ON e.user_id = i.user_id AND e.user_item_id = i.id
+          JOIN item_history h ON h.user_id = i.user_id AND h.item_code = i.item_code
+          WHERE i.item_code = 'cadence' AND i.quantity = 1 AND e.slot = 'WEAPON'
+            AND h.event_key = 'starter:cadence' AND h.quantity_delta = 1
+          ORDER BY i.user_id
+          """)) {
+        List<Long> owners = new ArrayList<>();
+        while (rs.next()) owners.add(rs.getLong(1));
+        assertThat(owners).containsExactly(1L, 2L);
+      }
+    }
     try (Connection root = rootConnection();
         Statement st = root.createStatement();
         ResultSet rs = st.executeQuery("select count(*) from " + legacy + ".quiz_chords")) {
@@ -230,6 +249,268 @@ class SchemaMigrationTest {
             new ScoreResponse(
                 1L, Difficulty.EASY, 0, 0, 0, Instant.parse("2026-11-23T03:04:05.123456Z")));
     assertThat(json).contains("\"createdAt\":\"2026-11-23T03:04:05.123456Z\"");
+  }
+
+  @Test
+  void migratesOwnedAndWornGearWithoutDuplicatingOrReEquippingIt() throws Exception {
+    String database = "pre_gear";
+    String url =
+        "jdbc:mysql://" + mysql.getHost() + ":" + mysql.getMappedPort(3306) + "/" + database;
+    try (Connection root = rootConnection();
+        Statement st = root.createStatement()) {
+      st.execute("drop database if exists " + database);
+      st.execute("create database " + database);
+      st.execute("use " + database);
+      Flyway.configure().dataSource(url, "root", mysql.getPassword()).target("15").load().migrate();
+      st.execute(
+          """
+          INSERT INTO users (id,email,nickname,oauth_id,oauth_provider,role) VALUES
+          (1,'one@example.test','one','one','GOOGLE','USER'),
+          (2,'two@example.test','two','two','GOOGLE','USER'),
+          (3,'three@example.test','three','three','GOOGLE','USER'),
+          (4,'four@example.test','four','four','GOOGLE','USER')
+          """);
+      Flyway.configure()
+          .dataSource(url, "root", mysql.getPassword())
+          .target("15.1")
+          .load()
+          .migrate();
+      st.execute(
+          """
+          INSERT INTO course_records(user_id,course,achieved_at,time_ms)
+          VALUES (1,'NIGHT',UTC_TIMESTAMP(),1000), (1,'RUINS',UTC_TIMESTAMP(),1200)
+          """);
+      st.execute(
+          """
+          INSERT INTO character_unlocks(user_id,item) VALUES
+          (1,'star-crown'),(1,'gold-necklace'),(1,'moon-whale'),(2,'moon-whale'),(2,'unknown')
+          """);
+      st.execute(
+          """
+          INSERT INTO character_appearances(user_id,body,face,hat,accessory,pet)
+          VALUES (1,'cream','smile','star-crown','gold-necklace','moon-whale'),
+                 (3,'mint','default','beret',null,'moon-whale')
+          """);
+      st.execute(
+          """
+          INSERT INTO harbor_ledgers (user_id,ledger) VALUES
+          (1,'{"coins":71,"basket":{"clownfish":2},"wardrobe":{"owned":["tide-sailor","buoy-cap","pearl-collar","kelp-haori","unknown"],"look":{"garment":"tide-sailor","headwear":"buoy-cap","trinket":"pearl-collar"}}}'),
+          (2,'{"wardrobe":{"owned":["tide-sailor"],"look":{}}}'),
+          (3,'{"wardrobe":{"look":{"headwear":"tide-sailor","garment":"cloud-cape"}}}')
+          """);
+      var flyway =
+          Flyway.configure().dataSource(url, "root", mysql.getPassword()).target("15.2").load();
+      flyway.migrate();
+      assertThat(flyway.migrate().migrationsExecuted).isZero();
+      Map<Integer, List<String>> bags = new TreeMap<>(), wear = new TreeMap<>();
+      try (ResultSet rs =
+          st.executeQuery(
+              """
+          SELECT b.user_id, b.item_code, b.quantity, e.slot, h.quantity_delta, i.kind
+          FROM user_items b
+          JOIN items i ON i.code=b.item_code
+          LEFT JOIN user_equipment e ON e.user_id=b.user_id AND e.user_item_id=b.id
+          LEFT JOIN item_history h ON h.user_id=b.user_id AND h.item_code=b.item_code
+          ORDER BY b.item_code
+          """)) {
+        while (rs.next()) {
+          int user = rs.getInt("user_id");
+          String code = rs.getString("item_code");
+          assertThat(rs.getInt("quantity")).isOne();
+          assertThat(rs.getInt("quantity_delta")).isOne();
+          bags.computeIfAbsent(user, k -> new ArrayList<>()).add(code);
+          if (rs.getString("slot") != null) {
+            assertThat(rs.getString("slot")).isEqualTo(rs.getString("kind"));
+            wear.computeIfAbsent(user, k -> new ArrayList<>()).add(code);
+          }
+        }
+      }
+      for (var bag : bags.values()) {
+        assertThat(bag)
+            .contains(
+                "cadence", "beret", "headphones", "ribbon", "flower", "scarf", "bowtie", "glasses")
+            .doesNotHaveDuplicates()
+            .doesNotContain("unknown");
+      }
+      assertThat(bags.get(1)).hasSize(16).contains("flame-crown", "kelp-haori");
+      assertThat(wear.get(1))
+          .containsExactlyInAnyOrder(
+              "cadence",
+              "star-crown",
+              "gold-necklace",
+              "moon-whale",
+              "buoy-cap",
+              "pearl-collar",
+              "tide-sailor");
+      assertThat(bags.get(2)).hasSize(10).contains("moon-whale", "tide-sailor");
+      assertThat(wear.get(2)).containsExactly("cadence");
+      assertThat(bags.get(3)).hasSize(10).doesNotContain("tide-sailor");
+      assertThat(wear.get(3))
+          .containsExactlyInAnyOrder("cadence", "moon-whale", "beret", "cloud-cape");
+      assertThat(bags.get(4)).hasSize(8);
+      assertThat(wear.get(4)).containsExactly("cadence");
+      try (var rs = st.executeQuery("SELECT ledger FROM harbor_ledgers WHERE user_id=1")) {
+        assertThat(rs.next()).isTrue();
+        var ledger = jsonMapper.readTree(rs.getString(1));
+        assertThat(ledger.path("coins").asInt()).isEqualTo(71);
+        assertThat(ledger.path("basket").path("clownfish").asInt()).isEqualTo(2);
+      }
+    }
+  }
+
+  @Test
+  void migratesOnlyPositivePotionBalancesAndPreservesTheSharedVersion() throws Exception {
+    String database = "pre_consumables";
+    String url =
+        "jdbc:mysql://" + mysql.getHost() + ":" + mysql.getMappedPort(3306) + "/" + database;
+    try (Connection root = rootConnection();
+        Statement st = root.createStatement()) {
+      st.execute("drop database if exists " + database);
+      st.execute("create database " + database);
+      st.execute("use " + database);
+      Flyway.configure()
+          .dataSource(url, "root", mysql.getPassword())
+          .target("15.2")
+          .load()
+          .migrate();
+      st.execute(
+          """
+          INSERT INTO users (id,email,nickname,oauth_id,oauth_provider,role) VALUES
+          (1,'one@example.test','one','one','GOOGLE','USER'),
+          (2,'two@example.test','two','two','GOOGLE','USER'),
+          (3,'three@example.test','three','three','GOOGLE','USER'),
+          (4,'four@example.test','four','four','GOOGLE','USER')
+          """);
+      st.execute(
+          """
+          INSERT INTO harbor_ledgers(user_id,ledger) VALUES
+          (1,'{"coins":76,"potions":{"health":3,"focus":2,"version":7}}'),
+          (2,'{"coins":45,"potions":{"health":0,"focus":0,"revival":9,"version":41}}'),
+          (3,'{"basket":{"clownfish":2}}')
+          """);
+      var migrator =
+          Flyway.configure().dataSource(url, "root", mysql.getPassword()).target("15.3").load();
+      assertThat(migrator.migrate().migrationsExecuted).isOne();
+      assertThat(migrator.migrate().migrationsExecuted).isZero();
+      var balances = new TreeMap<String, Integer>();
+      try (var rows =
+          st.executeQuery(
+              """
+          SELECT b.user_id,b.item_code,b.quantity,h.quantity_delta,h.reason
+          FROM user_items b LEFT JOIN item_history h ON b.user_id=h.user_id AND b.item_code=h.item_code
+          """)) {
+        while (rows.next()) {
+          assertThat(rows.getString("reason")).isEqualTo("MIGRATION");
+          assertThat(rows.getInt("quantity_delta")).isEqualTo(rows.getInt("quantity"));
+          var key = rows.getLong("user_id") + "/" + rows.getString("item_code");
+          assertThat(balances.put(key, rows.getInt("quantity"))).isNull();
+        }
+      }
+      assertThat(balances)
+          .containsExactlyInAnyOrderEntriesOf(
+              Map.of("1/health-potion", 3, "1/focus-potion", 2, "2/revival-stone", 9));
+      try (var rows = st.executeQuery("SELECT ledger FROM harbor_ledgers ORDER BY user_id")) {
+        assertThat(rows.next()).isTrue();
+        var first = jsonMapper.readTree(rows.getString(1));
+        assertThat(first.path("potions").path("version").asLong()).isEqualTo(7);
+        assertThat(first.path("coins").asInt()).isEqualTo(76);
+        assertThat(rows.next()).isTrue();
+        assertThat(jsonMapper.readTree(rows.getString(1)).path("potions").path("version").asLong())
+            .isEqualTo(41);
+        assertThat(rows.next()).isTrue();
+        assertThat(jsonMapper.readTree(rows.getString(1)).path("basket").path("clownfish").asInt())
+            .isEqualTo(2);
+      }
+    }
+  }
+
+  @Test
+  void inventoryCheckComparesBothDirectionsAfterAllThreeMigrations() throws Exception {
+    String database = "inventory_rehearsal";
+    String url =
+        "jdbc:mysql://" + mysql.getHost() + ":" + mysql.getMappedPort(3306) + "/" + database;
+    try (Connection root = rootConnection();
+        Statement st = root.createStatement()) {
+      st.execute("drop database if exists " + database);
+      st.execute("create database " + database);
+      st.execute("use " + database);
+      Flyway.configure().dataSource(url, "root", mysql.getPassword()).target("15").load().migrate();
+      st.execute(
+          """
+          INSERT INTO users (id,email,nickname,oauth_id,oauth_provider,role) VALUES
+          (1,'one@example.test','one','one','GOOGLE','USER'),
+          (2,'two@example.test','two','two','GOOGLE','USER'),
+          (3,'three@example.test','three','three','GOOGLE','USER')
+          """);
+      st.execute(
+          """
+          INSERT INTO character_unlocks(user_id,item) VALUES
+          (1,'star-crown'), (1,'moon-whale'), (2,'moon-whale')
+          """);
+      st.execute(
+          """
+          INSERT INTO course_records(user_id,course,achieved_at,time_ms) VALUES
+          (1,'NIGHT',UTC_TIMESTAMP(),1000), (2,'RUINS',UTC_TIMESTAMP(),1100)
+          """);
+      st.execute(
+          """
+          INSERT INTO character_appearances(user_id,body,face,hat,accessory,pet)
+          VALUES (1,'cream','smile','star-crown','gold-necklace','moon-whale')
+          """);
+      st.execute(
+          """
+          INSERT INTO harbor_ledgers(user_id,ledger) VALUES
+          (1,'{"coins":28,"potions":{"health":3,"focus":2,"revival":1,"version":5},
+               "wardrobe":{"owned":["buoy-cap","cloud-cape","pearl-collar"],
+               "look":{"garment":"cloud-cape","headwear":"buoy-cap","trinket":"pearl-collar"}}}'),
+          (2,'{"potions":{"health":0,"focus":2,"version":7},"wardrobe":{"owned":["kelp-haori"]}}')
+          """);
+      var migrator =
+          Flyway.configure().dataSource(url, "root", mysql.getPassword()).target("15.3").load();
+      assertThat(migrator.migrate().migrationsExecuted).isEqualTo(3);
+      assertThat(inventoryIssues(root)).isEmpty();
+
+      // Simulate loss, mis-equipping, an accidental grant and a damaged receipt in this fixture
+      // only.
+      st.execute("DELETE FROM user_items WHERE user_id=2 AND item_code='moon-whale'");
+      st.execute("DELETE FROM user_equipment WHERE user_id=1 AND slot='HEADWEAR'");
+      st.execute("UPDATE user_items SET quantity=2 WHERE user_id=1 AND item_code='revival-stone'");
+      st.execute("DELETE FROM item_history WHERE user_id=3 AND item_code='cadence'");
+      st.execute(
+          "INSERT INTO user_items(user_id,item_code,quantity,acquired_at) VALUES(3,'moon-whale',1,UTC_TIMESTAMP())");
+      st.execute("INSERT INTO character_unlocks(user_id,item) VALUES(2,'unknown')");
+      st.execute("UPDATE character_appearances SET accessory='beret' WHERE user_id=1");
+      assertThat(inventoryIssues(root))
+          .containsExactlyInAnyOrder(
+              "1/buoy-cap/EQUIPMENT",
+              "1/beret/INVALID_LEGACY_SLOT",
+              "1/gold-necklace/UNEXPECTED_ITEM",
+              "2/moon-whale/MISSING_ITEM",
+              "1/revival-stone/QUANTITY",
+              "3/cadence/HISTORY",
+              "3/moon-whale/UNEXPECTED_ITEM",
+              "2/unknown/UNKNOWN_CODE");
+    }
+  }
+
+  private List<String> inventoryIssues(Connection connection) throws Exception {
+    String sql = Files.readString(Path.of("deploy/verify-inventory.sql"));
+    List<String> issues = new ArrayList<>();
+    connection.setReadOnly(true);
+    try (Statement st = connection.createStatement();
+        ResultSet rows = st.executeQuery(sql)) {
+      while (rows.next()) {
+        issues.add(
+            rows.getLong("user_id")
+                + "/"
+                + rows.getString("item_code")
+                + "/"
+                + rows.getString("issue"));
+      }
+    } finally {
+      connection.setReadOnly(false);
+    }
+    return issues;
   }
 
   private Connection rootConnection() throws Exception {

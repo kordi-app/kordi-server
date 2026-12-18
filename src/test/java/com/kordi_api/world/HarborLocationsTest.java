@@ -8,6 +8,8 @@ import com.kordi_api.harbor.HarborAccount;
 import com.kordi_api.harbor.HarborAccounts;
 import com.kordi_api.harbor.HarborLedger;
 import com.kordi_api.harbor.HarborService;
+import com.kordi_api.inventory.ConsumableInventory;
+import com.kordi_api.inventory.GearInventory;
 import com.kordi_api.world.HallFishingWater.Point;
 import java.time.Clock;
 import java.util.Optional;
@@ -239,7 +241,14 @@ class HarborLocationsTest {
     HarborAccount account = new HarborAccount() {};
     account.setLedger("{}");
     when(accounts.forUpdate(7L)).thenReturn(Optional.of(account));
-    HarborService service = new HarborService(accounts, Clock.systemUTC(), e -> {}, harbor);
+    HarborService service =
+        new HarborService(
+            accounts,
+            mock(GearInventory.class),
+            mock(ConsumableInventory.class),
+            Clock.systemUTC(),
+            e -> {},
+            harbor);
     var claim = new HarborLedger.Action("dispatchBonus", null, null, null, null);
     assertThat(service.change(7L, claim).receipt().type()).isEqualTo("dispatchPaid");
     var duplicate = service.change(7L, claim);
