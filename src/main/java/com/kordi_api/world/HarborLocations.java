@@ -205,7 +205,7 @@ public final class HarborLocations {
                     : HallFishingWater.nearSea(player, site));
         case "levelUp" -> region.equals("yeoul") && near(player, -5.6, -4.5, 2.45);
         case "buyPotion" -> region.equals("yeoul") && near(player, 5.62, -4.13, 2.45);
-        case "usePotion" -> region.equals("meadow");
+        case "usePotion" -> WorldLobby.isHuntingField(region);
         case "buyFashion" -> region.equals("hall") && near(player, -10, 16.8, 1.85);
         case "sell" -> region.equals("neon") && near(player, 21, 13.4, 1.8);
         case "upgrade", "buyBait" -> region.equals("neon") && near(player, 27.5, 8.6, 1.8);

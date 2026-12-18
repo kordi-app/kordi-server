@@ -31,6 +31,8 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -686,16 +688,17 @@ class WorldSocketHandlerTest {
     assertThat(angler.count("fishFx")).isZero();
   }
 
-  @Test
-  void meadowRequiresARedeemedTicketBeforeJoining() throws Exception {
+  @ParameterizedTest
+  @ValueSource(strings = {"meadow", "pasture"})
+  void huntingFieldsRequireARedeemedTicketBeforeJoining(String region) throws Exception {
     var guest = new FakeSession("1.1.1.1", "guest", 3);
-    guest.region = "meadow";
+    guest.region = region;
     handler.afterConnectionEstablished(guest);
     assertThat(guest.closedWith.getCode()).isEqualTo(CloseStatus.POLICY_VIOLATION.getCode());
     assertThat(guest.types()).doesNotContain("welcome");
 
     var invalid = new FakeSession("2.2.2.2", "invalid", 3);
-    invalid.region = "meadow";
+    invalid.region = region;
     invalid.member = true;
     handler.afterConnectionEstablished(invalid);
     handler.handleTextMessage(invalid, new TextMessage("{\"t\":\"auth\",\"ticket\":\"bad\"}"));
@@ -703,12 +706,12 @@ class WorldSocketHandlerTest {
     assertThat(invalid.types()).doesNotContain("welcome");
 
     var member = new FakeSession("3.3.3.3", "member", 3);
-    member.region = "meadow";
+    member.region = region;
     member.member = true;
     handler.afterConnectionEstablished(member);
     assertThat(lobby.totalPlayers()).isZero();
     authenticate(member, 91L);
-    assertThat(member.last("welcome").path("region").asString()).isEqualTo("meadow");
+    assertThat(member.last("welcome").path("region").asString()).isEqualTo(region);
     assertThat(lobby.totalPlayers()).isOne();
   }
 
@@ -721,10 +724,11 @@ class WorldSocketHandlerTest {
     return socket;
   }
 
-  @Test
-  void twoMembersAtTheSameSpotAreAloneUntilTheyReturnToYeoul() throws Exception {
-    var first = enterRegion("1.1.1.1", "meadow", 91L);
-    var second = enterRegion("2.2.2.2", "meadow", 92L);
+  @ParameterizedTest
+  @ValueSource(strings = {"meadow", "pasture"})
+  void twoMembersAtTheSameSpotAreAloneUntilTheyReturnToYeoul(String region) throws Exception {
+    var first = enterRegion("1.1.1.1", region, 91L);
+    var second = enterRegion("2.2.2.2", region, 92L);
     for (var hunter : List.of(first, second)) {
       var players = hunter.last("welcome").path("players");
       assertThat(players.size()).isOne();
@@ -734,7 +738,7 @@ class WorldSocketHandlerTest {
     }
     handler.flushMoves();
     handler.afterConnectionClosed(first, CloseStatus.NORMAL);
-    var reconnected = enterRegion("1.1.1.1", "meadow", 91L);
+    var reconnected = enterRegion("1.1.1.1", region, 91L);
     assertThat(reconnected.last("welcome").path("players").size()).isOne();
     for (var hunter : List.of(first, second, reconnected))
       assertThat(hunter.types()).doesNotContain("join", "leave", "moves", "look");

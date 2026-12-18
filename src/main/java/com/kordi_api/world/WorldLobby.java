@@ -34,6 +34,12 @@ import org.springframework.stereotype.Component;
 public class WorldLobby {
 
   static final String MEADOW = "meadow";
+  static final String PASTURE = "pasture";
+
+  static boolean isHuntingField(String region) {
+    return MEADOW.equals(region) || PASTURE.equals(region);
+  }
+
   static final String YEOUL = "yeoul";
   static final String CITADEL = "citadel";
   static final int CHANNEL_CAPACITY = 30;
@@ -207,6 +213,7 @@ public class WorldLobby {
     var spawn =
         switch (region) {
           case MEADOW -> WorldContract.RULES.meadow().entry();
+          case PASTURE -> WorldContract.RULES.pasture().entry();
           case YEOUL -> WorldContract.RULES.yeoul().entry();
           case CITADEL -> WorldContract.RULES.citadel().entry();
           default -> null;
@@ -298,7 +305,7 @@ public class WorldLobby {
     if (updated == null) {
       return false;
     }
-    if (!MEADOW.equals(channelNo.region())) channel.dirty.add(id);
+    if (!isHuntingField(channelNo.region())) channel.dirty.add(id);
     // only while still seated: a leave racing this move must not leave an orphan entry
     channelOf.computeIfPresent(
         id,
@@ -760,9 +767,9 @@ public class WorldLobby {
 
   private boolean isFull(ChannelKey key) {
     Channel channel = channels.get(key);
-    // A meadow channel belongs to one authenticated hunter, even if a client
+    // A hunting field channel belongs to one authenticated hunter, even if a client
     // explicitly asks to follow someone else's channel number.
-    int capacity = MEADOW.equals(key.region()) ? 1 : CHANNEL_CAPACITY;
+    int capacity = isHuntingField(key.region()) ? 1 : CHANNEL_CAPACITY;
     return channel != null && channel.players.size() >= capacity;
   }
 
@@ -811,6 +818,7 @@ public class WorldLobby {
     var bounds =
         switch (channel.region()) {
           case MEADOW -> WorldContract.RULES.meadow().bounds();
+          case PASTURE -> WorldContract.RULES.pasture().bounds();
           case YEOUL -> WorldContract.RULES.yeoul().bounds();
           case CITADEL -> WorldContract.RULES.citadel().bounds();
           default -> WorldContract.RULES.bounds();

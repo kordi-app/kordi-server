@@ -25,6 +25,7 @@ public record WorldContract(
     Lift lift,
     TerrainRegion yeoul,
     TerrainRegion meadow,
+    TerrainRegion pasture,
     Citadel citadel,
     Map<String, Pier> piers,
     Spring spring,

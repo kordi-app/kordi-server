@@ -191,7 +191,7 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
   private void join(WebSocketSession rawSession) {
     String region = queryParam(rawSession, "region");
     // member=1 only requests a ticket check. Only a redeemed ticket sets USER_ID.
-    if (WorldLobby.MEADOW.equals(region) && !rawSession.getAttributes().containsKey(USER_ID)) {
+    if (WorldLobby.isHuntingField(region) && !rawSession.getAttributes().containsKey(USER_ID)) {
       disconnect(rawSession, CloseStatus.POLICY_VIOLATION.withReason("login required"));
       return;
     }
@@ -212,7 +212,7 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
     sessions.put(me.id(), outbox);
 
     var players =
-        WorldLobby.MEADOW.equals(channel.region())
+        WorldLobby.isHuntingField(channel.region())
             ? List.of(me)
             : List.copyOf(lobby.playersIn(channel));
     var welcome =
@@ -751,7 +751,7 @@ public class WorldSocketHandler extends TextWebSocketHandler implements SmartLif
 
   private void broadcastToChannel(WorldLobby.ChannelKey channel, Object payload, String exceptId) {
     // Never deliver a previous hunter's pending events to a reused private seat.
-    if (WorldLobby.MEADOW.equals(channel.region())) return;
+    if (WorldLobby.isHuntingField(channel.region())) return;
     String json = jsonMapper.writeValueAsString(payload);
     for (String id : lobby.recipientsIn(channel)) {
       if (id.equals(exceptId)) {

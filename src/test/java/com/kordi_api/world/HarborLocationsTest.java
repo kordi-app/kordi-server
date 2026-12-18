@@ -15,6 +15,8 @@ import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class HarborLocationsTest {
   private final WorldLobby lobby = new WorldLobby();
@@ -95,8 +97,9 @@ class HarborLocationsTest {
     assertThat(harbor.permits(5L, "cast", "front", new Point(1, 64))).isFalse();
   }
 
-  @Test
-  void villageCountersAndMeadowPotionsRequireTheRightPlace() {
+  @ParameterizedTest
+  @ValueSource(strings = {"meadow", "pasture"})
+  void villageCountersAndFieldPotionsRequireTheRightPlace(String field) {
     String a = seat("yeoul");
     lobby.associateHarborMember(a, 1L);
     stand(a, 0, 0, -5, 0);
@@ -111,9 +114,9 @@ class HarborLocationsTest {
     assertThat(harbor.permits(1L, "buyPotion", null)).isTrue();
     assertThat(harbor.permits(1L, "levelUp", null)).isFalse();
     assertThat(harbor.permits(1L, "usePotion", null)).isFalse();
-    String meadow = seat("meadow");
-    lobby.associateHarborMember(meadow, 2L);
-    stand(meadow, 0, 0, 10, 0);
+    String hunter = seat(field);
+    lobby.associateHarborMember(hunter, 2L);
+    stand(hunter, 0, 0, 10, 0);
     assertThat(harbor.permits(2L, "usePotion", null)).isTrue();
     assertThat(harbor.permits(2L, "buyPotion", null)).isFalse();
   }

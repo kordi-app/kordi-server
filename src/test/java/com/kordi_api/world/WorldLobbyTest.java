@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class WorldLobbyTest {
 
@@ -22,15 +24,32 @@ class WorldLobbyTest {
   }
 
   @Test
-  void requestingTheSameMeadowChannelCannotJoinAnotherHunter() {
+  void pastureUsesTheFarmGateAndTighterBounds() {
     var lobby = new WorldLobby();
-    var a = lobby.join("meadow", "a", "2").orElseThrow();
-    var b = lobby.join("meadow", "b", "2").orElseThrow();
+    var seat = lobby.join("pasture", "walker", "2").orElseThrow();
+    assertThat(seat.channel()).isEqualTo(new WorldLobby.ChannelKey("pasture", 2));
+    var player = seat.player();
+    assertThat(player.x()).isZero();
+    assertThat(player.y()).isEqualTo(3.5);
+    assertThat(player.z()).isEqualTo(20.);
+    assertThat(lobby.move(player.id(), new WorldMove(0., 3.5, 25., 0., null, null), 1000)).isTrue();
+    assertThat(lobby.move(player.id(), new WorldMove(0., 3.5, 28., 0., null, null), 2000))
+        .isFalse();
+    assertThat(lobby.move(player.id(), new WorldMove(27., 3.5, 25., 0., null, null), 4000))
+        .isFalse();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"meadow", "pasture"})
+  void requestingTheSameFieldChannelCannotJoinAnotherHunter(String field) {
+    var lobby = new WorldLobby();
+    var a = lobby.join(field, "a", "2").orElseThrow();
+    var b = lobby.join(field, "b", "2").orElseThrow();
     assertThat(a.channel()).isNotEqualTo(b.channel());
     assertThat(lobby.playersIn(a.channel())).containsExactly(a.player());
     assertThat(lobby.playersIn(b.channel())).containsExactly(b.player());
     lobby.leave(a.player().id());
-    var c = lobby.join("meadow", "c", "2").orElseThrow();
+    var c = lobby.join(field, "c", "2").orElseThrow();
     assertThat(c.channel()).isEqualTo(a.channel());
     assertThat(lobby.playersIn(c.channel())).containsExactly(c.player());
     assertThat(lobby.playersIn(b.channel())).containsExactly(b.player());
