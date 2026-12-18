@@ -389,4 +389,62 @@ class HarborServiceIntegrationTest {
                 Long.class, user))
         .containsExactly(-12L, 0L, 0L);
   }
+
+  private HarborLedger.Action revive(long generation, long potionVersion) {
+    return new HarborLedger.Action(
+        "usePotion",
+        null,
+        Long.toString(generation),
+        "revival",
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        null,
+        1,
+        potionVersion);
+  }
+
+  @Test
+  void aFallPersistsAcrossReadsAndOnlyASuccessfulStoneResolvesThatLife() {
+    long id = shopper(100);
+    long other = player();
+    var fall = new HuntRecovery.Report(0L, HuntRecovery.Event.FALL);
+    assertThat(harbor.recovery(id)).isEqualTo(HuntRecovery.INITIAL);
+    assertThat(harbor.report(id, fall)).isEqualTo(new HuntRecovery(0, true));
+    assertThat(harbor.change(id, revive(0, 0)).receipt().type()).isEqualTo("empty");
+    assertThat(harbor.recovery(other)).isEqualTo(HuntRecovery.INITIAL);
+    harbor.change(id, shop("buyPotion", "revival", 2, 60, 0));
+    assertThat(harbor.recovery(id)).isEqualTo(new HuntRecovery(0, true));
+    assertThatThrownBy(() -> harbor.change(id, revive(0, 0))).isInstanceOf(CoreException.class);
+    assertThatThrownBy(() -> harbor.change(id, revive(2, 1))).isInstanceOf(CoreException.class);
+    assertThat(harbor.report(id, fall)).isEqualTo(new HuntRecovery(0, true));
+    assertThat(harbor.change(id, revive(0, 1)).receipt().type()).isEqualTo("potionUsed");
+    assertThat(harbor.recovery(id)).isEqualTo(new HuntRecovery(1, false));
+    assertThat(harbor.report(id, fall)).isEqualTo(new HuntRecovery(1, false));
+    assertThatThrownBy(() -> harbor.change(id, revive(0, 2))).isInstanceOf(CoreException.class);
+    assertThat(harbor.get(id).ledger().potions.revival()).isEqualTo(1);
+    assertThat(receipts(id)).containsExactly("revival-stone/SHOP/2", "revival-stone/USE/-1");
+  }
+
+  @Test
+  void aVillageArrivalCanBeatTheFallRequestButCannotResolveANewerFall() {
+    long id = shopper(50);
+    harbor.change(id, shop("buyPotion", "revival", 1, 30, 0));
+    var arrival = new HuntRecovery.Report(0L, HuntRecovery.Event.RETURN);
+    assertThat(harbor.report(id, arrival)).isEqualTo(new HuntRecovery(1, false));
+    assertThat(harbor.report(id, new HuntRecovery.Report(0L, HuntRecovery.Event.FALL)))
+        .isEqualTo(new HuntRecovery(1, false));
+    harbor.report(id, new HuntRecovery.Report(1L, HuntRecovery.Event.FALL));
+    assertThat(harbor.report(id, arrival)).isEqualTo(new HuntRecovery(1, true));
+    assertThat(harbor.report(id, new HuntRecovery.Report(1L, HuntRecovery.Event.RETURN)))
+        .isEqualTo(new HuntRecovery(2, false));
+    assertThatThrownBy(() -> harbor.change(id, revive(1, 1))).isInstanceOf(CoreException.class);
+    var saved = harbor.get(id).ledger();
+    assertThat(saved.coins).isEqualTo(20);
+    assertThat(saved.potions.revival()).isEqualTo(1);
+    assertThat(receipts(id)).containsExactly("revival-stone/SHOP/1");
+  }
 }

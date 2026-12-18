@@ -14,6 +14,7 @@ public class HarborLedger {
   static final long WALLET_LIMIT = 1_000_000_000L;
   public long coins;
   public CharacterGrowth growth = CharacterGrowth.INITIAL;
+  public HuntRecovery recovery = HuntRecovery.INITIAL;
 
   public record Potions(int health, int focus, Integer revival, long version) {
     static final Map<String, String> CODES =
@@ -469,6 +470,7 @@ public class HarborLedger {
     } else {
       if (quantity(action) != 1) throw invalid();
       if (stock == 0) return Receipt.of("empty");
+      if ("revival".equals(item)) recovery = recovery.useStone(action.id());
       stock--;
     }
     potions =

@@ -32,6 +32,33 @@ public class HarborService {
     return json.readValue(account.getLedger(), HarborLedger.class);
   }
 
+  private HarborAccount lockAccount(Long userId) {
+    accounts.createIfMissing(userId, json.writeValueAsString(new HarborLedger()));
+    return accounts.forUpdate(userId).orElseThrow();
+  }
+
+  @Transactional(readOnly = true)
+  public HuntRecovery recovery(Long userId) {
+    return accounts
+        .findById(userId)
+        .map(account -> snapshot(account).recovery)
+        .orElse(HuntRecovery.INITIAL);
+  }
+
+  // The socket may already be gone on refresh. This only records a fall or a free return.
+  // A stone still requires a live field and is settled under this same lock in change().
+  @Transactional
+  public HuntRecovery report(Long userId, HuntRecovery.Report report) {
+    var account = lockAccount(userId);
+    var ledger = snapshot(account);
+    var next = ledger.recovery.apply(report);
+    if (!next.equals(ledger.recovery)) {
+      ledger.recovery = next;
+      account.setLedger(json.writeValueAsString(ledger));
+    }
+    return next;
+  }
+
   private HarborLedger read(Long userId) {
     var ledger = accounts.findById(userId).map(this::snapshot).orElseGet(HarborLedger::new);
     loadWardrobe(userId, ledger.wardrobe, false);
@@ -98,8 +125,7 @@ public class HarborService {
             ? locations.permits(userId, action.type(), action.site())
             : locations.permits(userId, action.type(), action.site(), action.target())))
       throw new CoreException(CoreExceptionCode.FORBIDDEN);
-    accounts.createIfMissing(userId, json.writeValueAsString(new HarborLedger()));
-    var account = accounts.forUpdate(userId).orElseThrow();
+    var account = lockAccount(userId);
     var ledger = snapshot(account);
     // Only tailor commands can change this projection. Keep the reel/float timing path
     // free of inventory queries while holding the harbor row lock.
