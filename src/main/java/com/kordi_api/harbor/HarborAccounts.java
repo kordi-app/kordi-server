@@ -14,6 +14,18 @@ public interface HarborAccounts extends JpaRepository<HarborAccount, Long> {
       nativeQuery = true)
   void createIfMissing(@Param("owner") Long owner, @Param("initial") String initial);
 
+  /** Written in the same transaction as the wallet and life change, under the harbor row lock. */
+  @Modifying
+  @Query(
+      value =
+          """
+          INSERT INTO inventory_operations (user_id, event_key, reason, note_delta, created_at)
+          VALUES (:owner, :eventKey, 'HUNT_DEFEAT', :delta, UTC_TIMESTAMP(6))
+          """,
+      nativeQuery = true)
+  void recordDefeatLoss(
+      @Param("owner") Long owner, @Param("eventKey") String eventKey, @Param("delta") long delta);
+
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("select a from HarborAccount a where a.userId = :owner")
   Optional<HarborAccount> forUpdate(@Param("owner") Long owner);

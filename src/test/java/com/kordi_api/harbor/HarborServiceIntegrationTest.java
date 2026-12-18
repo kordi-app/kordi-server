@@ -414,6 +414,7 @@ class HarborServiceIntegrationTest {
     var fall = new HuntRecovery.Report(0L, HuntRecovery.Event.FALL);
     assertThat(harbor.recovery(id)).isEqualTo(HuntRecovery.INITIAL);
     assertThat(harbor.report(id, fall)).isEqualTo(new HuntRecovery(0, true));
+    assertThat(harbor.get(id).ledger().coins).isEqualTo(100);
     assertThat(harbor.change(id, revive(0, 0)).receipt().type()).isEqualTo("empty");
     assertThat(harbor.recovery(other)).isEqualTo(HuntRecovery.INITIAL);
     harbor.change(id, shop("buyPotion", "revival", 2, 60, 0));
@@ -425,6 +426,9 @@ class HarborServiceIntegrationTest {
     assertThat(harbor.recovery(id)).isEqualTo(new HuntRecovery(1, false));
     assertThat(harbor.report(id, fall)).isEqualTo(new HuntRecovery(1, false));
     assertThatThrownBy(() -> harbor.change(id, revive(0, 2))).isInstanceOf(CoreException.class);
+    harbor.report(id, new HuntRecovery.Report(0L, HuntRecovery.Event.RETURN));
+    assertThat(harbor.get(id).ledger().coins).isEqualTo(40);
+    assertThat(defeatDeltas(id)).isEmpty();
     assertThat(harbor.get(id).ledger().potions.revival()).isEqualTo(1);
     assertThat(receipts(id)).containsExactly("revival-stone/SHOP/2", "revival-stone/USE/-1");
   }
@@ -443,8 +447,44 @@ class HarborServiceIntegrationTest {
         .isEqualTo(new HuntRecovery(2, false));
     assertThatThrownBy(() -> harbor.change(id, revive(1, 1))).isInstanceOf(CoreException.class);
     var saved = harbor.get(id).ledger();
-    assertThat(saved.coins).isEqualTo(20);
+    assertThat(saved.coins).isZero();
+    assertThat(defeatDeltas(id)).containsExactly(-20L);
     assertThat(saved.potions.revival()).isEqualTo(1);
     assertThat(receipts(id)).containsExactly("revival-stone/SHOP/1");
+  }
+
+  private List<Long> defeatDeltas(long id) {
+    return jdbc.queryForList(
+        "SELECT note_delta FROM inventory_operations WHERE user_id=? AND reason='HUNT_DEFEAT' ORDER BY created_at",
+        Long.class,
+        id);
+  }
+
+  @Test
+  void onlyTheFirstVillageReturnLosesNotesEvenWhenTwoTabsConfirmTogether() throws Exception {
+    long id = shopper(10030);
+    long other = shopper(9);
+    harbor.change(id, shop("buyPotion", "revival", 1, 30, 0));
+    var fall = new HuntRecovery.Report(0L, HuntRecovery.Event.FALL);
+    var arrival = new HuntRecovery.Report(0L, HuntRecovery.Event.RETURN);
+    harbor.report(id, fall);
+    assertThat(harbor.get(id).ledger().coins).isEqualTo(10000);
+    assertThatThrownBy(() -> harbor.change(id, revive(0, 0))).isInstanceOf(CoreException.class);
+    assertThat(harbor.get(id).ledger().coins).isEqualTo(10000);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      Callable<HuntRecovery> confirm = () -> harbor.report(id, arrival);
+      for (var future : pool.invokeAll(List.of(confirm, confirm))) {
+        assertThat(future.get()).isEqualTo(new HuntRecovery(1, false));
+      }
+    }
+    assertThat(harbor.get(id).ledger().coins).isZero();
+    assertThat(harbor.get(id).ledger().potions.revival()).isEqualTo(1);
+    assertThat(harbor.get(other).ledger().coins).isEqualTo(9);
+    jdbc.update(
+        "UPDATE harbor_ledgers SET ledger=JSON_SET(ledger,'$.coins',12) WHERE user_id=?", id);
+    harbor.report(id, arrival);
+    harbor.report(id, fall);
+    assertThat(harbor.get(id).ledger().coins).isEqualTo(12);
+    assertThat(defeatDeltas(id)).containsExactly(-10000L);
   }
 }

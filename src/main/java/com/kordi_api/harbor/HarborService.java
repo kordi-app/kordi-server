@@ -45,7 +45,7 @@ public class HarborService {
         .orElse(HuntRecovery.INITIAL);
   }
 
-  // The socket may already be gone on refresh. This only records a fall or a free return.
+  // The socket may already be gone on refresh. Keep the wallet intact until the choice is final.
   // A stone still requires a live field and is settled under this same lock in change().
   @Transactional
   public HuntRecovery report(Long userId, HuntRecovery.Report report) {
@@ -53,6 +53,12 @@ public class HarborService {
     var ledger = snapshot(account);
     var next = ledger.recovery.apply(report);
     if (!next.equals(ledger.recovery)) {
+      // RETURN may beat FALL on a reload. A completed stone or an earlier RETURN already
+      // advanced this generation, so a late or repeated report never touches the next wallet.
+      if (report.event() == HuntRecovery.Event.RETURN && ledger.coins > 0) {
+        accounts.recordDefeatLoss(userId, "defeat:" + ledger.recovery.generation(), -ledger.coins);
+        ledger.coins = 0;
+      }
       ledger.recovery = next;
       account.setLedger(json.writeValueAsString(ledger));
     }
