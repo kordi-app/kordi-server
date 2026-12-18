@@ -1,4 +1,4 @@
-"""Rehearse the design on a disposable MySQL 8.4 container, never on a configured DB."""
+"""Rehearse the Flyway migration on a disposable MySQL 8.4 container, never on a configured DB."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import re
@@ -51,9 +51,9 @@ def check(container):
         SELECT user_id,item_code,event_key,reason,quantity_delta,created_at FROM item_history ORDER BY id;
     """
     baseline = sql(baseline_query)
-    sql((HERE / "schema-draft.sql").read_text())
+    sql((MIGRATIONS / "V15_4__inventory_instances.sql").read_text())
     expect(baseline_query, baseline)
-    print("PASS  V1 to V15.3 to draft, existing IDs, equipment, receipts and ledgers preserved")
+    print("PASS  V1 to V15.3 to V15.4, existing IDs, equipment, receipts and ledgers preserved")
     expect("""SELECT COUNT(*) FROM item_history h JOIN user_items b ON b.id=h.user_item_id
               WHERE h.event_key='starter:cadence' AND h.user_id=b.user_id""", 2)
     # A real Java service must throw on a failed compare-and-set. This test-only

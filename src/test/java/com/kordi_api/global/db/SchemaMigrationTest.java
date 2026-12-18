@@ -45,6 +45,9 @@ import tools.jackson.databind.json.JsonMapper;
       "spring.jpa.properties.jakarta.persistence.schema-generation.scripts.action=create",
       "spring.jpa.properties.jakarta.persistence.schema-generation.scripts.create-target="
           + SchemaMigrationTest.HIBERNATE_DDL,
+      // Keep composite primary keys in mapping order (owner/slot and kill/drop).
+      // Hibernate's default storage-size sort reverses these MySQL index prefixes.
+      "spring.jpa.properties.hibernate.column_ordering_strategy=legacy",
       "spring.jpa.properties.hibernate.hbm2ddl.delimiter=;",
       "spring.jpa.properties.hibernate.format_sql=false"
     })

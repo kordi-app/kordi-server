@@ -21,7 +21,10 @@ public class ConsumableInventory {
   public Map<String, Integer> read(long owner, Collection<String> codes) {
     var stock = new HashMap<String, Integer>();
     sql.query(
-        "SELECT item_code, quantity FROM user_items WHERE user_id=:owner AND item_code IN (:codes)",
+        """
+        SELECT item_code, quantity FROM user_items
+        WHERE user_id=:owner AND item_code IN (:codes) AND storage_kind='STACK' AND place='BAG'
+        """,
         Map.of("owner", owner, "codes", codes),
         row -> {
           stock.put(row.getString("item_code"), row.getInt("quantity"));
@@ -30,7 +33,8 @@ public class ConsumableInventory {
   }
 
   /** An empty stack has no ownership row. Its receipts survive depletion and repurchase. */
-  public void settle(long owner, String code, int before, int after, String eventKey) {
+  public void settle(
+      long owner, String code, int before, int after, String eventKey, long noteDelta) {
     if (before < 0 || after < 0 || before == after)
       throw new IllegalArgumentException("Invalid stock change");
     var params =
@@ -47,32 +51,42 @@ public class ConsumableInventory {
             eventKey,
             "reason",
             after > before ? "SHOP" : "USE",
+            "notes",
+            noteDelta,
             "delta",
             after - before);
     String change;
     if (before == 0) {
       change =
           """
-          INSERT INTO user_items(user_id, item_code, quantity, acquired_at)
-          VALUES (:owner, :code, :after, UTC_TIMESTAMP(6))
+          INSERT INTO user_items(user_id, item_code, storage_kind, quantity, acquired_at)
+          VALUES (:owner, :code, 'STACK', :after, UTC_TIMESTAMP(6))
           """;
     } else if (after == 0) {
       change =
           """
           DELETE FROM user_items WHERE user_id=:owner AND item_code=:code AND quantity=:before
+            AND place='BAG' AND storage_kind='STACK'
           """;
     } else {
       change =
           """
-          UPDATE user_items SET quantity=:after
+          UPDATE user_items SET quantity=:after, revision=revision+1
           WHERE user_id=:owner AND item_code=:code AND quantity=:before
+            AND place='BAG' AND storage_kind='STACK'
           """;
     }
     if (sql.update(change, params) != 1) throw new CoreException(CoreExceptionCode.DATA_CONFLICT);
     sql.update(
         """
-        INSERT INTO item_history(user_id, item_code, event_key, reason, quantity_delta, created_at)
-        VALUES (:owner, :code, :event, :reason, :delta, UTC_TIMESTAMP(6))
+        INSERT INTO inventory_operations(user_id, event_key, reason, note_delta, created_at)
+        VALUES (:owner, :event, :reason, :notes, UTC_TIMESTAMP(6))
+        """,
+        params);
+    sql.update(
+        """
+        INSERT INTO item_history(user_id, item_code, event_key, reason, quantity_delta, from_place, to_place, created_at)
+        VALUES (:owner, :code, :event, :reason, :delta, IF(:delta<0,'BAG',NULL), IF(:delta>0,'BAG',NULL), UTC_TIMESTAMP(6))
         """,
         params);
   }

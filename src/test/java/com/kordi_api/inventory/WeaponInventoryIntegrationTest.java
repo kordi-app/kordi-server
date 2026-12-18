@@ -11,11 +11,13 @@ import com.kordi_api.user.repository.UserRepository;
 import com.kordi_api.user.service.UserService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
 
 @IntegrationTest
 class WeaponInventoryIntegrationTest {
@@ -24,6 +26,13 @@ class WeaponInventoryIntegrationTest {
   @Autowired WeaponInventory inventory;
   @Autowired CharacterService characters;
   @Autowired JdbcTemplate jdbc;
+  @Autowired JsonMapper json;
+
+  private String itemId(long userId, String key) {
+    return jdbc.queryForObject(
+        "SELECT id FROM user_items WHERE user_id=? AND grant_key=?", String.class, userId, key);
+  }
+
   @Autowired TransactionTemplate tx;
 
   private static User account() {
@@ -59,7 +68,11 @@ class WeaponInventoryIntegrationTest {
                 "chord_slash",
                 0,
                 12,
-                true));
+                true,
+                itemId(userId, "starter:cadence"),
+                0,
+                0,
+                json.createArrayNode()));
   }
 
   @Test
@@ -93,7 +106,7 @@ class WeaponInventoryIntegrationTest {
         .isZero();
   }
 
-  @Test
+  @RepeatedTest(5)
   void overlappingGrantsForAnAccountFromAnOldServerAreIdempotent() throws Exception {
     var id = users.saveAndFlush(account()).getId();
     characters.get(id);
@@ -135,14 +148,15 @@ class WeaponInventoryIntegrationTest {
     tx.executeWithoutResult(
         status -> {
           var id = registration.register(account()).getId();
-          jdbc.update("INSERT INTO items VALUES ('other-sword','WEAPON',0)");
+          jdbc.update(
+              "INSERT INTO items(code,kind,sellable,storage_kind) VALUES ('other-sword','WEAPON',0,'INSTANCE')");
           jdbc.update(
               "INSERT INTO weapon_definitions (item_code,weapon_type,attack_speed,light_action,heavy_action,light_fp,heavy_fp) VALUES ('other-sword','oneHandedSword','fast','cadence_combo','chord_slash',3,8)");
           jdbc.update(
-              "INSERT INTO user_items (user_id,item_code,quantity,acquired_at) VALUES (?,'other-sword',1,UTC_TIMESTAMP(6))",
+              "INSERT INTO user_items (user_id,item_code,storage_kind,grant_key,quantity,acquired_at) VALUES (?,'other-sword','INSTANCE','test:second',1,UTC_TIMESTAMP(6))",
               id);
           jdbc.update(
-              "UPDATE user_equipment SET user_item_id=(SELECT id FROM user_items WHERE user_id=? AND item_code='other-sword') WHERE user_id=?",
+              "UPDATE user_equipment SET item_code='other-sword',user_item_id=(SELECT id FROM user_items WHERE user_id=? AND item_code='other-sword') WHERE user_id=?",
               id,
               id);
           inventory.grantStarter(id);
@@ -157,8 +171,48 @@ class WeaponInventoryIntegrationTest {
                       "chord_slash",
                       3,
                       8,
-                      true));
+                      true,
+                      itemId(id, "test:second"),
+                      0,
+                      0,
+                      json.createArrayNode()));
           status.setRollbackOnly();
         });
+  }
+
+  @Test
+  void onlyTheOriginalGrantCanFillTheStarterSlotAndOnlyBagInstancesAreVisible() {
+    var id = registration.register(account()).getId();
+    jdbc.update(
+        """
+      INSERT INTO user_items(user_id,item_code,storage_kind,grant_key,quantity,enhancement,affixes,revision,acquired_at)
+      VALUES (?,'cadence','INSTANCE','test:loot',1,3,JSON_ARRAY(JSON_OBJECT('attack',4)),2,UTC_TIMESTAMP(6))
+      """,
+        id);
+    jdbc.update("DELETE FROM user_equipment WHERE user_id=? AND slot='WEAPON'", id);
+    inventory.grantStarter(id);
+    var weapons = characters.getMine(id).weapons();
+    assertThat(weapons).hasSize(2);
+    assertThat(weapons.getFirst().equipped()).isTrue();
+    assertThat(weapons.getFirst().userItemId()).isEqualTo(itemId(id, "starter:cadence"));
+    var loot = weapons.getLast();
+    assertThat(loot.userItemId()).isEqualTo(itemId(id, "test:loot"));
+    assertThat(loot.equipped()).isFalse();
+    assertThat(loot.enhancement()).isEqualTo(3);
+    assertThat(loot.revision()).isEqualTo(2);
+    assertThat(loot.affixes().get(0).get("attack").asInt()).isEqualTo(4);
+    jdbc.update("DELETE FROM user_equipment WHERE user_id=?", id);
+    jdbc.update(
+        "UPDATE user_items SET place='VAULT' WHERE user_id=? AND grant_key='starter:cadence'", id);
+    jdbc.update(
+        "UPDATE user_items SET place='RETIRED', quantity=0 WHERE user_id=? AND grant_key='test:loot'",
+        id);
+    assertThat(characters.getMine(id).weapons()).isEmpty();
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT COUNT(*) FROM user_items WHERE user_id=? AND item_code='cadence'",
+                Long.class,
+                id))
+        .isEqualTo(2);
   }
 }

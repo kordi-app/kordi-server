@@ -337,6 +337,9 @@ class HarborServiceIntegrationTest {
   void aReceiptFailureRollsBackTheStockAndWalletTogether() {
     long user = shopper(50);
     jdbc.update(
+        "INSERT INTO inventory_operations(user_id,event_key,reason,created_at) VALUES (?,'potion:1','SHOP',UTC_TIMESTAMP(6))",
+        user);
+    jdbc.update(
         """
         INSERT INTO item_history (user_id,item_code,event_key,reason,quantity_delta,created_at)
         VALUES (?,'focus-potion','potion:1','SHOP',1,UTC_TIMESTAMP(6))
@@ -358,5 +361,32 @@ class HarborServiceIntegrationTest {
                 harbor.change(user, act("cast", "front", UUID.randomUUID().toString(), null, null)))
         .isInstanceOf(com.kordi_api.global.exception.CoreException.class);
     assertThat(harbor.get(user).ledger().cast).isNull();
+  }
+
+  @Test
+  void aVaultStackIsNeverSpentOrMergedWithABagPurchase() {
+    long user = shopper(50);
+    jdbc.update(
+        """
+        INSERT INTO user_items(user_id,item_code,quantity,storage_kind,place,acquired_at)
+        VALUES (?,'health-potion',7,'STACK','VAULT',UTC_TIMESTAMP(6))
+        """,
+        user);
+    assertThat(harbor.get(user).ledger().potions.health()).isZero();
+    harbor.change(user, shop("buyPotion", "health", 2, 12, 0));
+    harbor.change(user, shop("usePotion", "health", 1, null, 1));
+    harbor.change(user, shop("usePotion", "health", 1, null, 2));
+    assertThat(harbor.get(user).ledger().potions.health()).isZero();
+    assertThat(
+            jdbc.queryForList(
+                "SELECT quantity FROM user_items WHERE user_id=? AND item_code='health-potion'",
+                Integer.class,
+                user))
+        .containsExactly(7);
+    assertThat(
+            jdbc.queryForList(
+                "SELECT note_delta FROM inventory_operations WHERE user_id=? AND event_key LIKE 'potion:%' ORDER BY event_key",
+                Long.class, user))
+        .containsExactly(-12L, 0L, 0L);
   }
 }

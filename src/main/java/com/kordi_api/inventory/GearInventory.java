@@ -48,7 +48,7 @@ public class GearInventory {
         FROM user_items b
         JOIN items i ON i.code = b.item_code AND i.kind IN (:kinds)
         LEFT JOIN user_equipment e ON e.user_id = b.user_id AND e.user_item_id = b.id AND e.slot = i.kind
-        WHERE b.user_id = :owner ORDER BY b.id
+        WHERE b.user_id = :owner AND b.place='BAG' AND b.storage_kind='UNLOCK' ORDER BY b.id
         """,
         Map.of("owner", userId, "kinds", layer.kinds),
         row -> {
@@ -61,26 +61,50 @@ public class GearInventory {
   }
 
   public void grantBasics(long userId) {
+    // Two tabs may both observe an empty legacy bag. Serialize initialization before
+    // either inserts multiple unlocks and their receipts into the new unique indexes.
+    sql.queryForObject(
+        "SELECT id FROM users WHERE id=:owner FOR UPDATE", Map.of("owner", userId), Long.class);
     grant(userId, CharacterCatalog.BASIC_GEAR, Source.STARTER);
   }
 
   /** A permanent unlock has one receipt regardless of retries or overlapping legacy sources. */
   public void grant(long userId, Collection<String> codes, Source source) {
+    grant(userId, codes, source, 0);
+  }
+
+  public void purchase(long userId, String code, long noteDelta) {
+    grant(userId, Set.of(code), Source.SHOP, noteDelta);
+  }
+
+  private void grant(long userId, Collection<String> codes, Source source, long noteDelta) {
     if (codes.isEmpty()) return;
-    var params = Map.of("owner", userId, "codes", codes, "source", source.name());
+    var params =
+        Map.of("owner", userId, "codes", codes, "source", source.name(), "notes", noteDelta);
     sql.update(
         """
-        INSERT INTO user_items(user_id, item_code, quantity, acquired_at)
-        SELECT :owner, code, 1, UTC_TIMESTAMP(6) FROM items WHERE code IN (:codes)
+        INSERT INTO user_items(user_id, item_code, storage_kind, quantity, acquired_at)
+        SELECT :owner, code, storage_kind, 1, UTC_TIMESTAMP(6) FROM items
+        WHERE code IN (:codes) AND storage_kind='UNLOCK'
         ORDER BY code
         ON DUPLICATE KEY UPDATE quantity = quantity
         """,
         params);
     sql.update(
         """
-        INSERT INTO item_history(user_id,item_code,event_key,reason,quantity_delta,created_at)
-        SELECT user_id, item_code, CONCAT('gear:',item_code), :source, 1, acquired_at
-        FROM user_items WHERE user_id = :owner AND item_code IN (:codes)
+        INSERT INTO inventory_operations(user_id,event_key,reason,note_delta,created_at)
+        SELECT user_id, CONCAT('gear:',item_code), :source, :notes, acquired_at
+        FROM user_items WHERE user_id=:owner AND item_code IN (:codes) AND storage_kind='UNLOCK'
+        ORDER BY item_code
+        ON DUPLICATE KEY UPDATE event_key = event_key
+        """,
+        params);
+    sql.update(
+        """
+        INSERT INTO item_history(user_id,item_code,event_key,reason,quantity_delta,to_place,created_at)
+        SELECT user_id, item_code, CONCAT('gear:',item_code), :source, 1, 'BAG', acquired_at
+        FROM user_items WHERE user_id=:owner AND item_code IN (:codes) AND storage_kind='UNLOCK'
+        ORDER BY item_code
         ON DUPLICATE KEY UPDATE event_key = event_key
         """,
         params);
@@ -113,10 +137,10 @@ public class GearInventory {
     int inserted =
         sql.update(
             """
-          INSERT INTO user_equipment(user_id,slot,user_item_id)
-          SELECT b.user_id,i.kind,b.id FROM user_items b
+          INSERT INTO user_equipment(user_id,slot,user_item_id,item_code)
+          SELECT b.user_id,i.kind,b.id,b.item_code FROM user_items b
           JOIN items i ON i.code=b.item_code AND i.kind=:slot
-          WHERE b.user_id=:owner AND b.item_code=:code
+          WHERE b.user_id=:owner AND b.item_code=:code AND b.place='BAG' AND b.storage_kind='UNLOCK'
           """
                 + (restore ? " ON DUPLICATE KEY UPDATE slot = slot" : ""),
             Map.of("owner", userId, "slot", kind, "code", next));

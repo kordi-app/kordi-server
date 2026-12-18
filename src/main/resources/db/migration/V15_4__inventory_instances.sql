@@ -1,11 +1,23 @@
--- Design rehearsal only. MySQL 8.4, after V15.3, under a write freeze.
--- This is not a Flyway migration. All DDL below commits implicitly.
+-- The single API process runs this migration before accepting traffic.
+-- Verify legacy assumptions before any persistent DDL. Fail closed rather than
+-- guessing an instance's provenance or silently changing a player's loadout.
+CREATE TEMPORARY TABLE inventory_preflight (invalid_rows BIGINT NOT NULL CHECK (invalid_rows = 0));
+INSERT INTO inventory_preflight
+SELECT COUNT(*) FROM user_items b JOIN items i ON i.code=b.item_code
+LEFT JOIN item_history h ON h.user_id=b.user_id AND h.item_code=b.item_code AND h.event_key='starter:cadence'
+WHERE (i.kind NOT IN ('CONSUMABLE','MATERIAL') AND b.quantity <> 1)
+   OR (i.kind='WEAPON' AND (i.code <> 'cadence' OR h.id IS NULL))
+UNION ALL
+SELECT COUNT(*) FROM user_equipment e JOIN user_items b ON b.id=e.user_item_id
+JOIN items i ON i.code=b.item_code WHERE e.slot<>i.kind OR e.user_id<>b.user_id;
+DROP TEMPORARY TABLE inventory_preflight;
 
 -- Classify the existing catalogue before adding the new ownership keys.
 ALTER TABLE items ADD storage_kind VARCHAR(12) NULL;
 UPDATE items SET storage_kind = CASE kind
     WHEN 'WEAPON' THEN 'INSTANCE'
     WHEN 'CONSUMABLE' THEN 'STACK'
+    WHEN 'MATERIAL' THEN 'STACK'
     ELSE 'UNLOCK' END;
 ALTER TABLE items
     MODIFY storage_kind VARCHAR(12) NOT NULL,
@@ -29,8 +41,6 @@ ALTER TABLE user_items
 UPDATE user_items b JOIN items i ON i.code = b.item_code
 SET b.storage_kind = i.storage_kind,
     b.grant_key = CASE WHEN i.code = 'cadence' THEN 'starter:cadence' END;
--- This baseline contains exactly one weapon definition (cadence). Any other legacy
--- weapon must have its own grant provenance assigned before using this draft.
 ALTER TABLE user_items
     MODIFY storage_kind VARCHAR(12) NOT NULL,
     ADD CONSTRAINT fk_owned_storage FOREIGN KEY (item_code, storage_kind)

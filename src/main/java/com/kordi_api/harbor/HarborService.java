@@ -107,6 +107,7 @@ public class HarborService {
       loadWardrobe(userId, ledger.wardrobe, true);
     if ("buyPotion".equals(action.type()) || "usePotion".equals(action.type()))
       loadPotions(userId, ledger);
+    long previousCoins = ledger.coins;
     var stock = ledger.potions;
     var previous = Map.copyOf(ledger.wardrobe.look);
     // A reel that reached us inside the window stays valid while it waits for the row lock.
@@ -123,10 +124,11 @@ public class HarborService {
           HarborLedger.Potions.CODES.get(item),
           stock.count(item),
           ledger.potions.count(item),
-          "potion:" + ledger.potions.version());
+          "potion:" + ledger.potions.version(),
+          ledger.coins - previousCoins);
     }
     if ("buyFashion".equals(action.type()) && "bought".equals(receipt.type())) {
-      gear.grant(userId, Set.of(action.item()), Source.SHOP);
+      gear.purchase(userId, action.item(), ledger.coins - previousCoins);
     }
     if (!previous.equals(ledger.wardrobe.look))
       gear.change(userId, Layer.TAILOR, previous, ledger.wardrobe.look);

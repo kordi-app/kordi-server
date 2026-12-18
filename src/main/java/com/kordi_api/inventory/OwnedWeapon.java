@@ -1,6 +1,8 @@
 package com.kordi_api.inventory;
 
-/** Per-account slot state and definition, returned together in the character snapshot. */
+import tools.jackson.databind.JsonNode;
+
+/** id selects the existing weapon model. userItemId identifies one copy without JS number loss. */
 public record OwnedWeapon(
     String id,
     String weaponType,
@@ -9,4 +11,8 @@ public record OwnedWeapon(
     String heavyAction,
     int lightFp,
     int heavyFp,
-    boolean equipped) {}
+    boolean equipped,
+    String userItemId,
+    int enhancement,
+    long revision,
+    JsonNode affixes) {}
